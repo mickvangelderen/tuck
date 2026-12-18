@@ -150,6 +150,30 @@ public class ItemWarningsTests
     }
 
     [Fact]
+    public void WarningCellOnARotatedPreviewMatchesTheNativeGroupDrop()
+    {
+        var group = Raw<ItemMultiSelectHandler>();
+        var turns = AccessTools.Field(typeof(ItemMultiSelectHandler), "formationTurns");
+        var formation = AccessTools.Method(typeof(ItemMultiSelectHandler), "FormationShape");
+        var item = Raw<GameItemElement>();
+        var source = new GridShapeBuilder().SetData([1, 0, 0, 1, 1, 1], 3);
+        item.modifiedShape = source;
+        foreach (bool flipped in new[] { false, true })
+        for (int start = 0; start < 4; start++)
+        for (int turn = 0; turn < 4; turn++)
+        {
+            source.SetTransform(4, 2, flipped, start);
+            // The ghost has turned while the inventory item still has its starting transform.
+            var preview = TestCells(source, (start + turn) % 4, flipped)[0];
+            turns.SetValue(group, turn);
+            var placed = (GridShape)formation.Invoke(group, [item, 10, 12])!;
+            Assert.NotEqual(0, placed.Get(placed.minX + preview.X, placed.minY + preview.Y));
+            Assert.Equal(preview, TestCells(placed, placed.orientation, placed.flipped)[0]);
+            Assert.Equal(start, source.orientation);
+        }
+    }
+
+    [Fact]
     public void SingleCellCentersSixteenPixelSpriteWithNoInsetOrExtraBadgeCells()
     {
         var cells = TestCells(new GridShapeBuilder(1, 1).SetDataFill(1), 0, false);
