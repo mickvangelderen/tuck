@@ -5,7 +5,7 @@ using global::Tuck.PackSolver;
 
 namespace Tuck.Mod.DebugRecording;
 
-/// <summary>Debug evidence only. Neither PackProblem nor replay accepts observations.</summary>
+/// <summary>Debug evidence. Only the legacy recording importer can recover missing gun masks from this data.</summary>
 internal sealed class ItemObservation
 {
     internal string ItemId { get; }

@@ -38,6 +38,16 @@ public sealed class ItemFacts
     public int Int(string name) => Tags.TryGetValue(name, out var tag) ? tag.Int : 0;
 }
 
+/// <summary>Local mask and body origin of a gun whose attachments stay installed throughout packing.</summary>
+public sealed class GunFootprint
+{
+    public ShapeState Shape { get; }
+    public int OriginX { get; }
+    public int OriginY { get; }
+    public GunFootprint(ShapeState shape, int originX, int originY)
+    { Shape = shape; OriginX = originX; OriginY = originY; }
+}
+
 public sealed class ItemState
 {
     public string Id { get; }
@@ -48,16 +58,17 @@ public sealed class ItemState
     // Independent game field used by power-source valuation.
     public long UnitBaseValue { get; }
     public ShapeState Shape { get; }
+    public GunFootprint? Assembled { get; }
     public ItemFacts State { get; }
     public ItemState(string id, string identifier, ItemLocation location, int unitCount, long unitValue,
-        ShapeState shape, ItemFacts state, long unitBaseValue = 0)
+        ShapeState shape, ItemFacts state, long unitBaseValue = 0, GunFootprint? assembled = null)
     {
         if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(identifier)) throw new ArgumentException("Missing item identity.");
         if (unitCount < 1) throw new ArgumentOutOfRangeException(nameof(unitCount));
         Id = id; Identifier = identifier; Location = location; UnitCount = unitCount; UnitValue = unitValue;
-        Shape = shape; State = state; UnitBaseValue = unitBaseValue;
+        Shape = shape; State = state; UnitBaseValue = unitBaseValue; Assembled = assembled;
     }
-    internal ItemState At(ItemLocation location) => new(Id, Identifier, location, UnitCount, UnitValue, Shape, State, UnitBaseValue);
+    internal ItemState At(ItemLocation location) => new(Id, Identifier, location, UnitCount, UnitValue, Shape, State, UnitBaseValue, Assembled);
 }
 
 public enum AdmissionKind { Owned, Ground, Backpack, Container, Toolbox, Tagged, Unsupported, SourceOnly, MachineBay }
@@ -169,7 +180,7 @@ public sealed class PackRoots
     public bool IsReturn(string id) => id == Backpack || id == Left || id == Right;
 }
 
-/// <summary>Immutable base facts. Reverse edges, effective attributes and observations are not stored here.</summary>
+/// <summary>Immutable packing facts. Reverse edges and debug observations live outside the snapshot.</summary>
 public sealed class PackState
 {
     public string StateId { get; }

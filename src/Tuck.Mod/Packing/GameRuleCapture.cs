@@ -30,19 +30,21 @@ internal static class GameRuleCapture
         "LIQUID_CONTAINER_CURRENT", "ORGAN_HEALTH_INT", "ORGAN_HEALTH_MAX_INT", "TOOLBOX_UNLOCKED_SLOTS_INT" };
     internal static readonly string[] Types = { "STORAGE", "MACHINE", "TOOL", "MELEE_WEAPON" };
 
-    internal static ItemDefinition Definition(GameItem item) => new(item.identifier, rules: new ItemRules(
-        // Plan existing stacks whole; execution checks the game's current quantity limits.
-        quantity: new(maximum: int.MaxValue),
-        parentShape: item.parentItemShapeModifierForItemFunc == null ? ParentShapeRule.None
-            : GunAttachments.Supports(item.identifier) ? ParentShapeRule.GunAttachment : ParentShapeRule.Unsupported,
-        unsupportedParentState: item.parentItemStateModifierForItemFunc != null, unsupportedTransfer: ItemUnsupported(item)));
-
-    internal static string? ItemUnsupported(GameItem item)
+    internal static ItemDefinition Definition(GameItem item)
     {
-        if (HiddenStashHelper.IsStash(item)) return "The Dumping Ground stash cannot move.";
-        if (item.parentItemStateModifierForItemFunc != null || item.parentItemShapeModifierForItemFunc != null && !GunAttachments.Supports(item.identifier))
-            return "Parent modifier is not represented.";
-        return null;
+        // The game can wrap a custom factory's shape callback in a vanilla delegate.
+        // Check both origins without invoking either callback during capture.
+        var modifier = item.parentItemShapeModifierForItemFunc;
+        var shape = modifier == null ? ParentShapeRule.None
+            : item.IsTag(GunModHelper.WEAPON_MOD_TAG) && modifier.Method.Module == typeof(GameItem).Module
+                && DirectoryMaster.GetFactory<GameItem>(item.identifier)?.Method.Module == typeof(GameItem).Module
+                ? ParentShapeRule.GunAttachment : ParentShapeRule.Unsupported;
+        bool state = item.parentItemStateModifierForItemFunc != null;
+        string? unsupported = HiddenStashHelper.IsStash(item) ? "The Dumping Ground stash cannot move."
+            : state || shape == ParentShapeRule.Unsupported ? "Parent modifier is not represented." : null;
+        // Plan existing stacks whole; execution checks the game's current quantity limits.
+        return new(item.identifier, new ItemRules(quantity: new(maximum: int.MaxValue), parentShape: shape,
+            unsupportedParentState: state, unsupportedTransfer: unsupported));
     }
 
     internal static (AdmissionRule Rule, string? Unsupported) InventoryRule(GameInventory inventory, GameItem? owner, string id,

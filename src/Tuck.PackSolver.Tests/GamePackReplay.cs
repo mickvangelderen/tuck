@@ -189,11 +189,10 @@ internal sealed class GamePackReplay
         Assert.Equal(original.UnitValue, item.unitValue);
         Assert.Equal(original.UnitBaseValue, item.unitBaseValue);
         Assert.True(StateComparison.SameFacts(initialFacts[original.Id], Facts(item)), $"Facts changed for {original.Id}.");
-        var shape = new ShapeState(item.shape.width, item.shape.height,
-            Enumerable.Range(0, item.shape.width * item.shape.height).Select(n => item.shape.GetLocal(n % item.shape.width, n / item.shape.width)),
-            item.shape.GetLocal(-1, -1));
+        var assembled = original.Assembled == null ? null
+            : new GunFootprint(Shape(item.modifiedShape), item.modifiedXOrigin, item.modifiedYOrigin);
         return new ItemState(original.Id, item.identifier, Location(item), item.unitCount, item.unitValue,
-            shape, original.State, item.unitBaseValue);
+            Shape(item.shape), original.State, item.unitBaseValue, assembled);
     }), initial.Inventories, initial.Definitions.Values);
 
     private ItemLocation Location(GameItem item)
@@ -219,6 +218,10 @@ internal sealed class GamePackReplay
 
     private static GridShape Shape(ShapeState shape) => new GridShapeBuilder().SetData(shape.Cells.ToArray(), shape.Width)
         .SetDataOutside(shape.OutsideBounds);
+
+    private static ShapeState Shape(GridShape shape) => new(shape.width, shape.height,
+        Enumerable.Range(0, shape.width * shape.height).Select(n => shape.GetLocal(n % shape.width, n / shape.width)),
+        shape.GetLocal(-1, -1));
 
     private static ItemFacts Facts(GameItem item) => new(item.state.dict
         .Where(p => p.Value.valueEnabled || p.Value.valueInt != 0)

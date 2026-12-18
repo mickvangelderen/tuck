@@ -16,6 +16,30 @@ internal static class GameFixtures
         OverlayHandler.current = Raw<OverlayHandler>();
         typeof(GraphHandler).GetProperty(nameof(GraphHandler.windowGraphNodeRoots))!
             .SetValue(null, new List<GraphNodeWindow>());
+
+        // The headless host cannot load Unity resources. Supply the rows exercised here
+        // from 101-Rev5 Data/gun_mod_placements and let the game bind its own callbacks.
+        typeof(Directory<GameItem>).GetMethod("Awake", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(Raw<GunModDirectory>(), null);
+        typeof(GunModPlacements).GetField("vanillaLoaded", BindingFlags.Static | BindingFlags.NonPublic)!.SetValue(null, true);
+        GunModPlacements.Register("fixture", new() { gun = "decker_smg", mod = "double_barrel_stock",
+            blocked = true, cellsX = -2, cellsW = 2, cellsH = 2 });
+        GunModPlacements.Register("fixture", new() { gun = "double_barrel_shotgun", mod = "double_barrel_stock",
+            cellsX = -3, cellsW = 4, cellsH = 2 });
+        GunModPlacements.Register("fixture", new() { gun = "decker_smg", mod = "grip_express",
+            cellsX = 4, cellsY = 2, cellsW = 1, cellsH = 1 });
+        GunModPlacements.Register("fixture", new() { gun = "decker_smg", mod = "scope_compact", sprite = "compact_scope_view" });
+        GunModPlacements.Register("fixture", new() { gun = "double_barrel_shotgun", mod = "short_stock",
+            blocked = true, sprite = "short_stock_view" });
+        GunModPlacements.Register("fixture", new() { gun = "double_barrel_shotgun", mod = "double_barrel_pistol_grip",
+            cellsX = -1, cellsW = 2, cellsH = 3 });
+        GunModPlacements.Register("fixture", new() { gun = "stinger_smg", mod = "mag_22",
+            cellsX = 4, cellsY = 2, cellsW = 1, cellsH = 1 });
+        GunModPlacements.Register("fixture", new() { gun = "stinger_smg", mod = "mag_22_high",
+            cellsX = 4, cellsY = 2, cellsW = 1, cellsH = 1 });
+        GunModPlacements.Register("fixture", new() { gun = "stinger_smg", mod = "mag_22_ext",
+            cellsX = 4, cellsY = 2, cellsW = 1, cellsH = 2 });
+        _ = GunModPlacements.Sources;
     }
 
     internal sealed class FixtureItem : GameItem
@@ -143,7 +167,7 @@ internal static class GameFixtures
 
     internal static void Attachment(GameItem item)
     {
-        string factory = item.identifier switch
+        string? factory = item.identifier switch
         {
             "silencer" => "CreateSilencer",
             "silencer2" => "CreateSilencerAdv",
@@ -160,9 +184,13 @@ internal static class GameFixtures
             "mag_22_ext" => "Create22MagExt",
             "stock" => "CreateStock",
             "short_stock" => "CreateShortStock",
+            "double_barrel_stock" or "double_barrel_pistol_grip" or "grip_express" or "scope_compact"
+                or "mag_22" or "mag_22_high" => null,
             _ => throw new NotSupportedException("Unknown gun attachment " + item.identifier)
         };
-        item.parentItemShapeModifierForItemFunc =
-            Callback<Func<GameItem, GameInventory, SlotMarker, GridShape, TagSystem, GameItem, GridShape>>(typeof(GunModDirectory), factory);
+        if (factory != null)
+            item.parentItemShapeModifierForItemFunc =
+                Callback<Func<GameItem, GameInventory, SlotMarker, GridShape, TagSystem, GameItem, GridShape>>(typeof(GunModDirectory), factory);
+        GunModHelper.UsePlacementTable(item);
     }
 }

@@ -6,6 +6,7 @@ using Tuck.Mod.Packing;
 namespace Tuck.Mod.Tests;
 
 // Use the actual game assembly. Reflection is confined to test fixture setup to bypass Unity rendering constructors.
+[Collection("Game config")]
 public partial class GameBoundaryTests
 {
     private sealed class FixtureItem : GameItem
@@ -293,7 +294,21 @@ public partial class GameBoundaryTests
         }
     }
     [Fact]
-    public void DerivedAttachmentsMatchActualGameHelpersAndBaseAnchors()
+    public void CapturedAssembliesMatchGameHelpersAndBaseAnchors()
+    {
+        var registry = typeof(DirectoryMaster).GetField("singletonInstance", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var previous = registry.GetValue(null);
+        try
+        {
+            DirectoryMaster.Reset();
+            typeof(Directory<GameItem>).GetMethod("Awake", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(Raw<GunModDirectory>(), null);
+            CheckGunAttachments();
+        }
+        finally { registry.SetValue(null, previous); }
+    }
+
+    private static void CheckGunAttachments()
     {
         (string Id, Func<GameItem, GameItem, GridShapeBuilder> Shape)[] rules =
         [
@@ -309,9 +324,11 @@ public partial class GameBoundaryTests
                     for (int rotation = 0; rotation < 4; rotation++)
                     {
                         var parent = new FixtureItem(parentId);
+                        parent.EnableTag(GunHelper.ADV_GUN_TAG);
                         parent.shape = new GridShapeBuilder(7, 2).SetDataFill(1);
                         parent.modifiedShape = new GridShapeBuilder(parent.shape).SetTransform(5, 6, flip != 0, rotation);
                         var child = new FixtureItem(rule.Id);
+                        child.EnableTag(GunModHelper.WEAPON_MOD_TAG);
                         child.shape = new GridShapeBuilder(2, 1).SetDataFill(1); child.modifiedShape = child.shape.Clone();
                         child.parentItemShapeModifierForItemFunc = (i, _, _, _, _, p) => rule.Shape(p, i);
                         var inner = Grid(child);
@@ -319,6 +336,8 @@ public partial class GameBoundaryTests
                         Field(window, typeof(PixelWindow), "<childElement>k__BackingField", inner);
                         Field(parent, typeof(GameItem), "<contentWindow>k__BackingField", window);
                         parent.SyncModifiedState();
+                        // Bind after computing the factory fallback so the fixture needs no Unity resources.
+                        GunModPlacements.BindFully(child);
                         var captured = Capture(Grid(parent));
                         var copied = captured.State.Items.Single(i => i.Identifier == parentId);
                         var effective = new StateView(captured.State).Effective(copied.Id);

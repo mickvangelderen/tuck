@@ -15,7 +15,7 @@ internal static class PackJson
         IEnumerable<ItemObservation>? observations = null) => new JObject
         {
             ["schemaVersion"] = 4,
-            ["rulesVersion"] = 6,
+            ["rulesVersion"] = 7,
             ["recordedUtc"] = DateTime.UtcNow.ToString("O"),
             ["state"] = new JObject
             {
@@ -59,23 +59,40 @@ internal static class PackJson
         var root = JObject.Parse(json);
         int schema = (int)root["schemaVersion"]!;
         int rules = (int)root["rulesVersion"]!;
-        if (!(schema == 4 && rules is 4 or 5 or 6 || schema == 3 && rules is 3 or 4))
+        if (!(schema == 4 && rules is 4 or 5 or 6 or 7 || schema == 3 && rules is 3 or 4))
             throw new NotSupportedException("Unknown packing recording schema or rules version.");
         var state = root["state"]!; var roots = state["roots"]!;
         var captured = new PackState((string)state["stateId"]!,
             new((string)roots["ground"]!, (string)roots["backpack"]!, (string)roots["left"]!, (string)roots["right"]!),
             state["items"]!.Select(ReadItem), state["inventories"]!.Select(ReadInventory),
             ((JObject)state["definitions"]!).Properties().Select(p => ReadDefinition(p.Name, p.Value)));
+        var observations = root["observations"]!.Select(o => new ItemObservation((string)o["itemId"]!, ReadShape(o["shape"]!),
+            (Placement.Grid)ReadPlacement(o["transform"]!), (int)o["originX"]!, (int)o["originY"]!, ReadFacts(o["state"]!), (long?)o["unitValue"])).ToArray();
+        if (rules < 7) captured = RestoreLegacyGuns(captured, observations);
         var options = root["options"]!; var plan = root["plan"];
         var parsed = plan == null || plan.Type == JTokenType.Null ? null : new PackPlan((string)plan["initialStateId"]!,
             plan["steps"]!.Select(t => ReadStep(t, captured, schema)));
         // Older captures remain readable, but every plan must satisfy today's whole-item policy.
         if (parsed != null) PlanReplay.Replay(captured, parsed);
-        var observations = root["observations"]!.Select(o => new ItemObservation((string)o["itemId"]!, ReadShape(o["shape"]!),
-            (Placement.Grid)ReadPlacement(o["transform"]!), (int)o["originX"]!, (int)o["originY"]!, ReadFacts(o["state"]!), (long?)o["unitValue"])).ToArray();
         return (captured, new((int)options["maxSequenceNodes"]!, (int)options["maxPlacementChecks"]!,
             (int)options["maxContainerArrangements"]!), parsed, observations);
     }
+
+    // Prior recordings kept the complete gun mask only in the game's observations.
+    // Missing evidence stays unsupported. Never recover other facts or current masks this way.
+    private static PackState RestoreLegacyGuns(PackState state, IEnumerable<ItemObservation> observations)
+    {
+        var parts = state.Items.Where(i => state.Definitions[i.Identifier].Rules.ParentShape == ParentShapeRule.GunAttachment)
+            .Select(i => i.Location.InventoryId).ToHashSet();
+        if (parts.Count == 0) return state;
+        var owners = state.Inventories.Where(i => i.OwnerItemId != null && i.Layout is InventoryLayout.Slot
+            && i.Admission.Kind != AdmissionKind.Toolbox && parts.Contains(i.Id)).Select(i => i.OwnerItemId!).ToHashSet();
+        var masks = observations.Where(o => owners.Contains(o.ItemId)).ToDictionary(o => o.ItemId);
+        return new(state.StateId, state.Roots, state.Items.Select(i => masks.TryGetValue(i.Id, out var o)
+            ? new ItemState(i.Id, i.Identifier, i.Location, i.UnitCount, i.UnitValue, i.Shape, i.State,
+                i.UnitBaseValue, new(o.Shape, o.OriginX, o.OriginY)) : i), state.Inventories, state.Definitions.Values);
+    }
+
     private static JObject WriteItem(ItemState item) => new()
     {
         ["id"] = item.Id,
@@ -85,10 +102,17 @@ internal static class PackJson
         ["unitValue"] = item.UnitValue,
         ["unitBaseValue"] = item.UnitBaseValue,
         ["shape"] = WriteShape(item.Shape),
+        ["assembled"] = item.Assembled is GunFootprint gun ? new JObject
+        {
+            ["shape"] = WriteShape(gun.Shape),
+            ["originX"] = gun.OriginX,
+            ["originY"] = gun.OriginY
+        } : null,
         ["state"] = WriteFacts(item.State)
     };
     private static ItemState ReadItem(JToken i) => new((string)i["id"]!, (string)i["identifier"]!, ReadLocation(i["location"]!),
-        (int)i["unitCount"]!, (long)i["unitValue"]!, ReadShape(i["shape"]!), ReadFacts(i["state"]!), (long)i["unitBaseValue"]!);
+        (int)i["unitCount"]!, (long)i["unitValue"]!, ReadShape(i["shape"]!), ReadFacts(i["state"]!), (long)i["unitBaseValue"]!,
+        i["assembled"] is JObject gun ? new(ReadShape(gun["shape"]!), (int)gun["originX"]!, (int)gun["originY"]!) : null);
 
     private static JObject WriteDefinition(ItemDefinition d) => new()
     {

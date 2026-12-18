@@ -98,45 +98,21 @@ public sealed class StateView
     {
         if (_effective.TryGetValue(id, out var result)) return result;
         var item = _items[id];
-        var additions = new List<PlacedShape>();
         foreach (var inventory in _owned[id])
             foreach (var child in _contents[inventory.Id])
             {
                 var rule = _state.Definitions[child.Identifier].Rules;
                 if (inventory.UnsupportedParentEffects || rule.UnsupportedParentState || rule.ParentShape == ParentShapeRule.Unsupported)
                     throw new UnsupportedRuleException($"Cannot derive {id}: unrepresented parent modifier from {child.Id}/{inventory.Id}.");
-                if (rule.ParentShape == ParentShapeRule.GunAttachment)
-                {
-                    var contribution = GunAttachments.Contribution(child.Identifier, item.Identifier, Effective(child.Id).Shape);
-                    if (contribution != null) additions.Add(contribution);
-                }
+                if (rule.ParentShape == ParentShapeRule.GunAttachment && inventory.Layout is InventoryLayout.Slot
+                    && inventory.Admission.Kind != AdmissionKind.Toolbox && item.Assembled == null)
+                    throw new UnsupportedRuleException($"Missing assembled shape for {id} with attachment {child.Id}.");
             }
-        var (shape, originX, originY) = Merge(item.Shape, additions);
-        // No active vanilla factory installs relevant parent-state modifiers. Unknown ones fail above,
-        // rather than substituting observations or assuming that arbitrary modifier order commutes.
-        result = new(shape, originX, originY, item.State, Value(item.UnitValue, item.UnitBaseValue, item.State));
+        var gun = item.Assembled;
+        result = new(gun?.Shape ?? item.Shape, gun?.OriginX ?? 0, gun?.OriginY ?? 0,
+            item.State, Value(item.UnitValue, item.UnitBaseValue, item.State));
         _effective.Add(id, result);
         return result;
-    }
-    private static (ShapeState Shape, int X, int Y) Merge(ShapeState source, List<PlacedShape> additions)
-    {
-        if (additions.Count == 0) return (source, 0, 0);
-        int left = Math.Min(0, additions.Min(s => s.Transform.X)), top = Math.Min(0, additions.Min(s => s.Transform.Y));
-        int right = Math.Max(source.Width, additions.Max(s => s.Transform.X + s.GlobalWidth));
-        int bottom = Math.Max(source.Height, additions.Max(s => s.Transform.Y + s.GlobalHeight));
-        int width = right - left, height = bottom - top;
-        var cells = new byte[checked(width * height)];
-        for (int y = 0; y < source.Height; y++)
-            for (int x = 0; x < source.Width; x++) cells[(y - top) * width + x - left] = source.GetLocal(x, y);
-        foreach (var addition in additions)
-            for (int y = addition.Transform.Y; y < addition.Transform.Y + addition.GlobalHeight; y++)
-                for (int x = addition.Transform.X; x < addition.Transform.X + addition.GlobalWidth; x++)
-                {
-                    int index = (y - top) * width + x - left;
-                    byte cell = addition.Get(x, y);
-                    if (cell == 1 || cell > cells[index]) cells[index] = cell;
-                }
-        return (new(width, height, cells, source.OutsideBounds), -left, -top);
     }
     public static long Value(long unitValue, long unitBaseValue, ItemFacts state)
     {
@@ -156,39 +132,5 @@ public sealed class StateView
             extra += (int)(health / max * 2.5 * max);
         }
         return (long)((unitValue + extra) * (state.IsTag("not_purchased") ? 1.1 : 1.0));
-    }
-}
-
-/// <summary>GunModDirectory's shape-only rules; combat/rendering modifiers are outside packing.</summary>
-public static class GunAttachments
-{
-    public static bool Supports(string id) => id is "silencer" or "silencer2" or "silencer_makeshift" or "barrel"
-        or "compensator" or "bipod" or "gl" or "grip" or "mag_10mm_ext" or "mag_10mm_smg"
-        or "mag_10mm_smg_high" or "mag_10mm_smg_box" or "mag_22_ext" or "stock" or "short_stock";
-    internal static PlacedShape? Contribution(string id, string parent, ShapeState shape)
-    {
-        int width = shape.Width, height = shape.Height;
-        (int X, int Y)? offset = id switch
-        {
-            "silencer" or "silencer2" or "silencer_makeshift" or "compensator" => parent switch
-            { "printed_gun" or "handmade_pistol" or "heavy_handmade_pistol" or "glock_receiver" => (4, 0), "smg" or "shotgun" => (7, 0), _ => null },
-            "barrel" when parent == "smg" => (7, 0),
-            "bipod" or "gl" when parent == "smg" => (3, 2),
-            "grip" when parent == "smg" => (4, 1),
-            "grip" when parent == "shotgun" => (3, 1),
-            "mag_10mm_ext" when parent is "heavy_handmade_pistol" or "glock_receiver" => (0, 0),
-            "mag_22_ext" when parent is "printed_gun" or "handmade_pistol" => (0, 0),
-            "mag_10mm_smg" when parent == "smg" => (3, 1),
-            "mag_10mm_smg_high" when parent == "smg" => (2, 2),
-            "mag_10mm_smg_box" when parent == "smg" => (2, 1),
-            "stock" when parent is "smg" or "shotgun" => (-2, 0),
-            "short_stock" when parent is "smg" or "shotgun" => (-1, 0),
-            _ => null
-        };
-        if (!Supports(id)) throw new UnsupportedRuleException("Unknown gun attachment: " + id);
-        if (offset == null) return null;
-        if (id == "grip") width++;
-        if (id is "mag_10mm_ext" or "mag_22_ext" or "mag_10mm_smg_box" or "stock" or "short_stock") height++;
-        return new(ShapeState.Rectangle(width, height), new(offset.Value.X, offset.Value.Y));
     }
 }

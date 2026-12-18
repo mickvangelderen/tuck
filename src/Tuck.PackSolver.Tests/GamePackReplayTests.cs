@@ -1,3 +1,6 @@
+using Newtonsoft.Json.Linq;
+using Tuck.Mod.DebugRecording;
+using Tuck.Mod.Packing;
 using static Tuck.PackSolver.Tests.PackSolverTests;
 using Xunit.Sdk;
 
@@ -52,17 +55,27 @@ public class GamePackReplayTests
     [InlineData("mag_22_ext", "printed_gun")]
     [InlineData("stock", "smg")]
     [InlineData("short_stock", "smg")]
-    public void AssembledGunMatchesGameFactoryShapeAfterTransfer(string attachment, string weapon)
+    public void LegacyRecordingMatchesGameFactoryShapeAfterTransfer(string attachment, string weapon)
     {
         var state = State([
             Item("gun", "left", 50, identifier: weapon, shape: ShapeState.Rectangle(7, 2)),
             new ItemState("part", attachment, new("mods", new Placement.Slot()), 1, 10, ShapeState.Rectangle(2, 2), Facts())
         ], Inventories().Append(new InventoryState("mods", new InventoryLayout.Slot(), new(AdmissionKind.Owned), "gun")).ToArray(),
             new ItemDefinition(attachment, rules: new(parentShape: ParentShapeRule.GunAttachment)));
-        var game = new GamePackReplay(state);
-        game.Execute(new("test", [Place("gun", "right")]));
+        var source = new GamePackReplay(state).Items["gun"];
+        var observation = new ItemObservation("gun", PackCapture.Shape(source.modifiedShape), new(),
+            source.modifiedXOrigin, source.modifiedYOrigin, Facts(), null);
+        var legacy = JObject.Parse(PackJson.Serialize(state, new(), new("test", [Place("gun", "right")]), observations: [observation]));
+        Assert.Throws<UnsupportedRuleException>(() => PackJson.Deserialize(legacy.ToString()));
+        legacy["rulesVersion"] = 6;
+        foreach (JObject item in legacy["state"]!["items"]!) item.Remove("assembled");
+        var recording = PackJson.Deserialize(legacy.ToString());
+        legacy["observations"] = new JArray();
+        Assert.Throws<UnsupportedRuleException>(() => PackJson.Deserialize(legacy.ToString()));
+        var game = new GamePackReplay(recording.State);
+        game.Execute(recording.Plan!);
         var gun = game.Items["gun"];
-        var expected = new StateView(state).Effective("gun");
+        var expected = new StateView(recording.State).Effective("gun");
         Assert.Equal((expected.OriginX, expected.OriginY), (gun.modifiedXOrigin, gun.modifiedYOrigin));
         Assert.Equal((expected.Shape.Width, expected.Shape.Height), (gun.modifiedShape.width, gun.modifiedShape.height));
         for (int y = 0; y < expected.Shape.Height; y++)

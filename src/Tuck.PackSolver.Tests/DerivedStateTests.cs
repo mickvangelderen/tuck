@@ -12,7 +12,8 @@ public class DerivedStateTests
             for (int rotation = 0; rotation < 4; rotation++)
             {
                 var location = new ItemLocation("ground", new Placement.Grid(5, 5, rotation, flip != 0));
-                var gun = new ItemState("gun", "smg", location, 1, 50, ShapeState.Rectangle(7, 2), Facts());
+                var gun = new ItemState("gun", "smg", location, 1, 50, ShapeState.Rectangle(7, 2), Facts(),
+                    assembled: new(ShapeState.Rectangle(9, 2), 2, 0));
                 var stock = new ItemState("attachment", "stock", new("mods", new Placement.Slot()), 1, 10, ShapeState.Rectangle(2, 1), Facts());
                 var invs = Inventories().Append(new InventoryState("mods", new InventoryLayout.Slot(), new(AdmissionKind.Owned), "gun")).ToArray();
                 invs[0] = new("ground", new InventoryLayout.Grid(ShapeState.Rectangle(20, 20, 0, 1)), new(AdmissionKind.Ground));

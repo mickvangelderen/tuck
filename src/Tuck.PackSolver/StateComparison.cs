@@ -7,6 +7,8 @@ public static class StateComparison
 {
     public static bool SameShape(ShapeState a, ShapeState b) => a.Width == b.Width && a.Height == b.Height
         && a.OutsideBounds == b.OutsideBounds && a.Cells.SequenceEqual(b.Cells);
+    private static bool SameFootprint(GunFootprint? a, GunFootprint? b) => a == b || a != null && b != null
+        && a.OriginX == b.OriginX && a.OriginY == b.OriginY && SameShape(a.Shape, b.Shape);
     public static bool SameFacts(ItemFacts a, ItemFacts b) => a.Types.SequenceEqual(b.Types) && a.Tags.Count == b.Tags.Count
         && a.Tags.All(p => b.Tags.TryGetValue(p.Key, out var value) && p.Value.Equals(value));
     private static bool SameQuantity(QuantityRules a, QuantityRules b) => a.Maximum == b.Maximum && a.Minimum == b.Minimum
@@ -31,7 +33,8 @@ public static class StateComparison
         {
             if (!items.TryGetValue(a.Id, out var b)) return $"Missing item {a.Id}.";
             if (a.Identifier != b.Identifier || !a.Location.Equals(b.Location) || a.UnitCount != b.UnitCount
-                || a.UnitValue != b.UnitValue || a.UnitBaseValue != b.UnitBaseValue || !SameShape(a.Shape, b.Shape) || !SameFacts(a.State, b.State))
+                || a.UnitValue != b.UnitValue || a.UnitBaseValue != b.UnitBaseValue || !SameShape(a.Shape, b.Shape)
+                || !SameFootprint(a.Assembled, b.Assembled) || !SameFacts(a.State, b.State))
                 return $"Item {a.Id} differs from the expected state.";
         }
         var inventories = actual.Inventories.ToDictionary(i => i.Id);

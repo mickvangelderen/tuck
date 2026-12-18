@@ -87,8 +87,10 @@ internal static class PackCapture
             var b = live.modifiedShape.ForwardTransform(live.modifiedXOrigin + live.shape.width - 1, live.modifiedYOrigin + live.shape.height - 1);
             Placement placement = live.parentInventory is GameSlotInventory ? new Placement.Slot()
                 : new Placement.Grid(Math.Min(a.Item1, b.Item1), Math.Min(a.Item2, b.Item2), live.modifiedShape.orientation, live.modifiedShape.flipped);
+            var assembled = live.IsTag(GunHelper.ADV_GUN_TAG)
+                ? new GunFootprint(Shape(live.modifiedShape), live.modifiedXOrigin, live.modifiedYOrigin) : null;
             return new ItemState(itemIds[live], live.identifier, new(parentId, placement), live.unitCount,
-                live.unitValue, Shape(live.shape), Facts(live.state, live), live.unitBaseValue);
+                live.unitValue, Shape(live.shape), Facts(live.state, live), live.unitBaseValue, assembled);
         }).ToArray();
         var definitions = new Dictionary<string, ItemDefinition>();
         foreach (var live in graph.Items)

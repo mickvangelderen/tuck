@@ -113,7 +113,8 @@ public class SolverSearchTests
             new InventoryState("mods", new InventoryLayout.Slot(), new(AdmissionKind.Owned), "gun")]).ToArray();
         var state = State([Item("bag", "back", 1, tags: ["BACKPACK_TAG", "CONTAINER_TAG"]),
             Item("fixed-left", "left", 1, tags: ["PINNED_TAG"]), Item("fixed-right", "right", 1, tags: ["PINNED_TAG"]),
-            Item("gun", "ground", 100, 2, shape: ShapeState.Rectangle(7, 2), identifier: "smg"),
+            new ItemState("gun", "smg", new("ground", new Placement.Grid(2)), 1, 100, ShapeState.Rectangle(7, 2), Facts(),
+                assembled: new(ShapeState.Rectangle(9, 2), 2, 0)),
             new ItemState("stock", "stock", new("mods", new Placement.Slot()), 1, 10, ShapeState.Rectangle(2, 1), Facts())],
             inventories, new ItemDefinition("stock", rules: new(parentShape: ParentShapeRule.GunAttachment)));
         var result = Solve(solverName, state);
