@@ -60,6 +60,19 @@ internal static class GameRuleCapture
             && inventory.identifier != null && inventory.identifier.StartsWith("toolbox_slot_", StringComparison.Ordinal)
             && int.TryParse(inventory.identifier.Substring("toolbox_slot_".Length), out int slot) && slot >= 0 && slot < 9)
             return (new(AdmissionKind.Toolbox, slotIndex: slot), null);
+        // Material tools wrap their storage in a machinery panel. Storing items never runs the tool's compaction action.
+        if (inventory is GameGridInventory && owner?.IsTag(MaterialCompactorHelper.TOOL_TAG) == true
+            && MaterialCompactorHelper.GetGrid(owner) == inventory)
+        {
+            var materials = owner.identifier switch
+            {
+                "scrap_compactor" => new[] { "scrap_metal", "compacted_scrap_metal", "junk", "compacted_junk" },
+                "parts_organizer" => new[] { "common_electronic", "common_electronic_tray", "nuts_metal", "screw_box" },
+                "wire_spooler" => new[] { "wire", "wire_spool", "printer_plastic", "filament_spool" },
+                _ => null
+            };
+            if (materials != null) return (new(AdmissionKind.Container, Array.Empty<string>(), materials), null);
+        }
         // Only the content grid is covered; an examine/attachment inventory is a different rule family.
         bool contentGrid = owner?.contentWindow?.child == inventory && inventory is GameGridInventory;
         if (contentGrid && owner!.identifier is "machine_bay" or "machine_bay_ext") return (new(AdmissionKind.MachineBay), null);

@@ -6,12 +6,26 @@ namespace Tuck.Mod.Tests;
 
 public partial class GameBoundaryTests
 {
-    private static PixelWindow Contents(GameItem owner, GameGridInventory grid)
+    private static PixelWindow Contents(GameItem owner, PixelElement content)
     {
         var window = Raw<PixelWindow>();
-        Field(window, typeof(PixelWindow), "<childElement>k__BackingField", grid);
+        Field(window, typeof(PixelWindow), "<childElement>k__BackingField", content);
         Field(owner, typeof(GameItem), "<contentWindow>k__BackingField", window);
         return window;
+    }
+
+    private static FixtureItem MaterialTool(string id, params GameItem[] items)
+    {
+        var tool = new FixtureItem(id, MaterialCompactorHelper.TOOL_VALUE);
+        tool.SetGameItemType("TOOL");
+        tool.EnableTag(MaterialCompactorHelper.TOOL_TAG);
+        var grid = Grid(6, 3, items);
+        var panel = Raw<MachineryPanel>();
+        Field(panel, typeof(MachineryPanel), "<content>k__BackingField", grid);
+        var row = Raw<MachineryPanelRow>();
+        Field(row, typeof(MachineryPanelRow), "panels", new List<MachineryPanel> { panel });
+        Contents(tool, row);
+        return tool;
     }
 
     private static PackState Pack(PackState state)
@@ -36,11 +50,12 @@ public partial class GameBoundaryTests
     public void StashBlocksGroundCellsButOnlyLooseLootComesHome()
     {
         var stash = new FixtureItem(HiddenStashHelper.IDENTIFIER, 40);
-        var bag = new FixtureItem("fanny_pack", 20);
-        Contents(bag, Grid(new FixtureItem("valuables", 500)));
-        var storage = Grid(bag);
+        var organizer = MaterialTool("parts_organizer", new FixtureItem("common_electronic", 33));
+        var storage = Grid(organizer);
+        ContainerHelper.InitSmugglerBay(storage, stash);
         HiddenStashHelper.InitStash(stash, Contents(stash, storage), storage);
         stash.ModifyTag(HiddenStashHelper.REPAIR_COUNT_INT, t => t.SetInt(HiddenStashHelper.REPAIR_SCRAP_NEEDED));
+        Assert.True(storage.mayInventoryAddItemFunc(organizer, storage));
         var loot = new FixtureItem("loot", 20);
         loot.modifiedShape = new GridShapeBuilder(loot.shape).SetPosition(1, 0);
         var state = Capture(Grid(stash, loot)).State;
@@ -111,5 +126,50 @@ public partial class GameBoundaryTests
         var item = packed.Items.Single(i => i.Identifier == id);
         Assert.Equal(allowed ? storage.Id : packed.Roots.Ground, item.Location.InventoryId);
         Assert.Equal(allowed ? 430 : 400, PlanReplay.ReturnedValue(packed));
+    }
+
+    [Theory]
+    [InlineData("scrap_metal")]
+    [InlineData("junk")]
+    [InlineData("common_electronic")]
+    [InlineData("nuts_metal")]
+    [InlineData("wire")]
+    [InlineData("printer_plastic")]
+    public void OnlyTheMatchingToolCarriesLooseAndCompactedMaterial(string material)
+    {
+        var kind = MaterialCompactorHelper.KindOfMaterial(material);
+        foreach (var id in MaterialCompactorHelper.TOOL_IDS)
+        {
+            var tool = MaterialTool(id);
+            var package = new FixtureItem(kind.compactedId, kind.materialValue * 7);
+            package.EnableTag(MaterialCompactorHelper.COMPACTED_TAG);
+            package.ModifyTag(MaterialCompactorHelper.COMPACTED_COUNT_INT, t => t.Enable().SetInt(7));
+            package.shape = new GridShapeBuilder(3, 3).SetDataFill(1);
+            package.modifiedShape = package.shape.Clone();
+            var loose = new FixtureItem(material, kind.materialValue);
+            loose.modifiedShape = new GridShapeBuilder(loose.shape).SetPosition(3, 0);
+            var ground = Grid(4, 3, package, loose);
+            var state = PackCapture.Capture(ground, LockedSlot(), LockedSlot(tool), LockedSlot(), () => false).State;
+
+            var packed = Pack(state);
+            var storage = packed.Inventories.Single(i => i.OwnerItemId != null);
+            var destination = id == kind.toolId ? storage.Id : packed.Roots.Ground;
+            Assert.Equal(destination, packed.Items.Single(i => i.Identifier == material).Location.InventoryId);
+            Assert.Equal(destination, packed.Items.Single(i => i.Identifier == package.identifier).Location.InventoryId);
+            Assert.Equal(tool.GetValue() + (id == kind.toolId ? kind.materialValue * 8 : 0), PlanReplay.ReturnedValue(packed));
+        }
+    }
+
+    [Fact]
+    public void AToolLeftOnTheGroundAddsNoCarryingSpace()
+    {
+        var tool = MaterialTool("wire_spooler");
+        var wire = new FixtureItem("wire", 16);
+        wire.modifiedShape = new GridShapeBuilder(wire.shape).SetPosition(1, 0);
+        var state = PackCapture.Capture(Grid(tool, wire), LockedSlot(), LockedSlot(), LockedSlot(), () => false).State;
+
+        var packed = Pack(state);
+        Assert.All(packed.Items, item => Assert.Equal(packed.Roots.Ground, item.Location.InventoryId));
+        Assert.Equal(0, PlanReplay.ReturnedValue(packed));
     }
 }
