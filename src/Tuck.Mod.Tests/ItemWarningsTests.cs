@@ -271,6 +271,46 @@ public class ItemWarningsTests
     }
 
     [Fact]
+    public void RepackagerRequiresAnOwnedStolenNeighbourAndEnoughEnergyForItsUpgrades()
+    {
+        var tool = Machine(3, out var battery);
+        tool.identifier = RepackagerHelper.IDENTIFIER;
+        tool.modifiedState.DisableTag(MachineryHelper.MACHINERY_TAG);
+        tool.modifiedState.EnableTag(RepackagerHelper.REPACKAGER_TAG);
+        tool.modifiedState.EnableTag("IS_OWNED_TAG");
+        tool.Set(RepackagerHelper.HEAT_UPGRADE_COUNT_INT, 0);
+        tool.Set(RepackagerHelper.POWER_UPGRADE_COUNT_INT, 0);
+        tool.modifiedShape = new GridShapeBuilder(2, 2).SetDataFill(1);
+        var goods = new Item("goods");
+        var grid = Raw<GameGridInventory>();
+        tool.parentInventory = goods.parentInventory = grid;
+        AccessTools.Field(typeof(GameGridInventory), "items").SetValue(grid, new List<GameItem> { tool, goods });
+        goods.modifiedShape = new GridShapeBuilder(1, 1).SetDataFill(1).SetPosition(2, 1);
+        Assert.False(HasLowBattery(tool));
+        goods.modifiedState.EnableTag(StolenHelper.STOLEN_TAG);
+        goods.Set(StolenHelper.STOLEN_VALUE_INT, 80);
+        Assert.False(HasLowBattery(tool));
+        goods.modifiedState.EnableTag("IS_OWNED_TAG");
+        foreach (var (x, y) in new[] { (2, 1), (2, 2), (3, 1), (2, 0) })
+        {
+            goods.modifiedShape = new GridShapeBuilder(1, 1).SetDataFill(1).SetPosition(x, y);
+            Assert.Equal(RepackagerHelper.GetTargets(tool).Count > 0, HasLowBattery(tool));
+        }
+        Assert.True(HasLowBattery(tool));
+        Assert.Equal(3, battery!.ReadTagInt(PowerHelper.POWER_SOURCE_ITEM_ENERGY));
+        Assert.Equal(80, StolenHelper.GetFoundChance(goods));
+        battery.Set(PowerHelper.POWER_SOURCE_ITEM_ENERGY, 4);
+        Assert.False(HasLowBattery(tool));
+        tool.Set(RepackagerHelper.HEAT_UPGRADE_COUNT_INT, 1);
+        Assert.True(HasLowBattery(tool));
+        tool.Set(RepackagerHelper.POWER_UPGRADE_COUNT_INT, 1);
+        Assert.False(HasLowBattery(tool));
+        battery.Set(PowerHelper.POWER_SOURCE_ITEM_ENERGY, 0);
+        tool.modifiedState.DisableTag("IS_OWNED_TAG");
+        Assert.False(HasLowBattery(tool));
+    }
+
+    [Fact]
     public void PoweredOffBrokenAndManualOnlyMachinesDoNotWarn()
     {
         var machine = Machine(0, out _);

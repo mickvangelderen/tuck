@@ -90,12 +90,18 @@ internal static class ItemWarnings
             !item.IsTag(MachineHelper.MACHINE_RECHARGABLE_TAG) || item.IsTag("BROKEN_MACHINE_TAG") ||
             (item.onCycleEndEarlySlotItemFunc == null && item.onCycleEndSlotItemFunc == null && item.onCycleEndLateSlotItemFunc == null))
             return false;
+        bool repackager = RepackagerHelper.IsRepackager(item);
         int required;
         if (ModuleProgrammerHelper.IsProgrammer(item))
         {
             if (!ModuleProgrammerHelper.IsHypertech(item) && ModuleProgrammerHelper.GetEnergy(item) >= ModuleProgrammerHelper.MAX_ENERGY)
                 return false;
             required = ModuleProgrammerHelper.GetNightlyRate(item);
+        }
+        else if (repackager)
+        {
+            if (!GeneralHelper.IsItemOwned(item)) return false;
+            required = RepackagerHelper.GetPowerUse(item);
         }
         else
         {
@@ -106,9 +112,20 @@ internal static class ItemWarnings
         if (required <= 0 || slot == null) return false;
         var source = slot.childItem;
         // Nightly converters depend on the service, not the daytime cash check in CanSupply.
-        if (CurrentConverterHelper.IsCurrentConverter(source))
-            return !CurrentConverterHelper.IsOn(source) || !(converterAvailable ?? ConverterAvailable());
-        return !PowerHelper.CanDrawPowerSource(source, required);
+        bool powered = CurrentConverterHelper.IsCurrentConverter(source)
+            ? CurrentConverterHelper.IsOn(source) && (converterAvailable ?? ConverterAvailable())
+            : PowerHelper.CanDrawPowerSource(source, required);
+        return !powered && (!repackager || HasRepackagerTarget(item));
+    }
+
+    private static bool HasRepackagerTarget(GameItem tool)
+    {
+        if (tool.parentInventory is not GameGridInventory grid) return RepackagerHelper.GetTargets(tool).Count > 0;
+        // Native GetTargets copies the grid for each neighbour. Only an owned stolen item sharing an edge can qualify.
+        foreach (var item in MissingIngredients.Items(grid))
+            if (StolenHelper.IsStolenItem(item) && GeneralHelper.IsItemOwned(item) &&
+                RepackagerHelper.CountTouchingSides(tool, item) > 0) return true;
+        return false;
     }
 
     internal static bool HasOnlyDepletedFilters(GameItem host)
