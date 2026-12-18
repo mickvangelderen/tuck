@@ -30,7 +30,8 @@ internal static class PanelButtons
     {
         (_, nameof(NegociationUIManager.OnBuyAllClick) or nameof(NegociationUIManager.OnSellAllClick)
             or nameof(NegociationUIManager.OnWholesaleClick) or nameof(NegociationUIManager.OnOfferAcceptClick)
-            or nameof(NegociationUIManager.OnConfirmPanelYes)) when type == typeof(NegociationUIManager) => PanelAction.Accept,
+            or nameof(NegociationUIManager.OnRewardTakeClick) or nameof(NegociationUIManager.OnConfirmPanelYes))
+            when type == typeof(NegociationUIManager) => PanelAction.Accept,
         (_, nameof(NegociationUIManager.OnConfirmPanelNo)) when type == typeof(NegociationUIManager) => PanelAction.Decline,
         (_, nameof(InspectionUIManager.OnAppraisalServiceEstimated) or nameof(InspectionUIManager.OnConfront))
             when type == typeof(InspectionUIManager) => PanelAction.Accept,
