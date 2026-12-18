@@ -41,20 +41,38 @@ public class ScavengingReturnTests
         Assert.Equal(expected, ScavengingReturn.RequiresConfirmation(Ground(new FixtureItem(value)), 100f));
     }
 
-    [Fact]
-    public void MinimumAppliesToCombinedStackAndContainerContents()
+    private static FixtureItem Container(long value, params GameItem[] items)
     {
-        var bag = new FixtureItem(20);
-        var contents = Ground(new FixtureItem(10, count: 2));
+        var bag = new FixtureItem(value);
         var window = Raw<PixelWindow>();
-        Field(window, typeof(PixelWindow), "<childElement>k__BackingField", contents);
+        Field(window, typeof(PixelWindow), "<childElement>k__BackingField", Ground(items));
         Field(bag, typeof(GameItem), "<contentWindow>k__BackingField", window);
         // A second window reference must not count the same contents twice.
         Field(bag, typeof(GameItem), "<examineWindow>k__BackingField", window);
+        return bag;
+    }
+
+    [Fact]
+    public void MinimumAppliesToCombinedStackAndContainerContents()
+    {
+        var bag = Container(20, new FixtureItem(10, count: 2));
         var ground = Ground(bag, new FixtureItem(20, count: 3));
 
         Assert.True(ScavengingReturn.RequiresConfirmation(ground, 100f));
         Assert.False(ScavengingReturn.RequiresConfirmation(ground, 101f));
+    }
+
+    [Theory]
+    [InlineData(9, false)]
+    [InlineData(10, true)]
+    public void OnlyLostLootCountsTowardsTheMinimum(long bagValue, bool expected)
+    {
+        var stash = Container(40, new FixtureItem(500));
+        stash.EnableTag(HiddenStashHelper.STASH_TAG);
+        var bag = Container(bagValue, new FixtureItem(10, count: 2));
+        var ground = Ground(stash, bag, new FixtureItem(10, count: 2));
+
+        Assert.Equal(expected, ScavengingReturn.RequiresConfirmation(ground, 50f));
     }
 
     [Theory]

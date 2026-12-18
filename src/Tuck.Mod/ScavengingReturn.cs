@@ -1,8 +1,9 @@
+using System.Linq;
 using HarmonyLib;
 
 namespace Tuck.Mod;
 
-/// <summary>Skips the scavenging leave warning when the ground's total value is below the configured minimum.</summary>
+/// <summary>Skips the scavenging leave warning when the lost loot is worth less than the configured minimum.</summary>
 internal static class ScavengingReturn
 {
     private static Options? _options;
@@ -25,7 +26,14 @@ internal static class ScavengingReturn
         return false;
     }
 
-    // The game sums whole stacks and nested contents; equipped backpack/hand slots are separate inventories.
-    internal static bool RequiresConfirmation(GameInventory ground, float minimumValue) =>
-        minimumValue < 1000f && (minimumValue <= 0f || ground.GetTotalValue() >= minimumValue);
+    internal static bool RequiresConfirmation(GameInventory ground, float minimumValue)
+    {
+        if (minimumValue <= 0f) return true;
+        if (minimumValue >= 1000f) return false;
+
+        // Follow GameInventory.GetTotalValue, excluding both the stash and its entire subtree.
+        static bool IsLoose(GameItem item) => !HiddenStashHelper.IsStash(item);
+        return GraphUtils.FindAllChildrenType<GameItem>(ground, filter: IsLoose, passthrough: IsLoose)
+            .Sum(item => item.GetValue()) >= minimumValue;
+    }
 }
