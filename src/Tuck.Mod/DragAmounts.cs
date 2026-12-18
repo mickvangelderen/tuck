@@ -11,6 +11,7 @@ internal static partial class DragAmounts
     private static Options? _options;
     private static Session? _session;
     private static List<GameItemElement>? _pendingSelection;
+    private static GridPress? _gridPress;
     private static bool _changingHandlers;
 
     public static void Register(Options options) => _options = options;
@@ -19,13 +20,15 @@ internal static partial class DragAmounts
     {
         _options = null;
         if (_session?.Group.IsGroupDragging == true) _session.Shrink();
+        _gridPress?.Resume();
         _session = null;
         _pendingSelection = null;
+        _gridPress = null;
     }
 
     private static bool Held(KeyBinding binding) => KeyHeld(binding.Key);
     private static bool KeyHeld(KeyCode key) => key != KeyCode.None && Input.GetKey(key);
-    private enum Expansion { Original, Matching, Inventory }
+    internal enum Expansion { Original, Matching, Inventory }
     private static Expansion CurrentExpansion => _options == null ? Expansion.Original
         : Held(_options.DragEntireInventory) ? Expansion.Inventory
         : Held(_options.DragAllMatching) ? Expansion.Matching : Expansion.Original;
@@ -52,7 +55,9 @@ internal static partial class DragAmounts
     private static void UpdateModifiers()
     {
         if (_options == null) return;
-        if (_session != null)
+        if (_gridPress != null)
+            _gridPress.Update(CurrentExpansion);
+        else if (_session != null)
         {
             var session = _session;
             if (session.Group != ItemMultiSelectHandler.current || !session.Group.IsGroupDragging)
@@ -66,8 +71,6 @@ internal static partial class DragAmounts
         else if (CurrentExpansion != Expansion.Original && ItemMouseDragHandler.current != null
                  && ItemMouseDragHandler.current.IsDraggingItem)
             PromoteSingle(ItemMouseDragHandler.current, null);
-        else if (ItemMultiSelectHandler.current != null && ItemMultiSelectHandler.current.enabled)
-            StartFromEmptySpace(ItemMultiSelectHandler.current, Input.mousePosition);
     }
 
     // Vanilla clears a selection on a modified click to allow quick transfers. Keep
@@ -89,7 +92,9 @@ internal static partial class DragAmounts
     [HarmonyPostfix, HarmonyPatch(typeof(ItemMultiSelectHandler), "OnEventRelease")]
     private static void ForgetPendingSelection(ItemMultiSelectHandler __instance, ISet<KeyCode> keysReleased)
     {
-        if (keysReleased.Contains(__instance.key)) _pendingSelection = null;
+        if (!keysReleased.Contains(__instance.key)) return;
+        _pendingSelection = null;
+        _gridPress = null;
     }
 
     [HarmonyPostfix, HarmonyPatch(typeof(ItemMouseDragHandler), "StartDrag")]
@@ -112,13 +117,17 @@ internal static partial class DragAmounts
     [HarmonyPostfix, HarmonyPatch(typeof(ItemMultiSelectHandler), "StartGroupDrag")]
     private static void GroupStarted(ItemMultiSelectHandler __instance)
     {
-        if (_options == null || _changingHandlers || !__instance.IsGroupDragging) return;
+        if (_options == null || _gridPress != null || _changingHandlers || !__instance.IsGroupDragging) return;
         _session = new Session(__instance);
         _session.SetExpansion(CurrentExpansion);
     }
 
     [HarmonyPostfix, HarmonyPatch(typeof(ItemMultiSelectHandler), "OnEventReset")]
-    private static void GroupReset(ItemMultiSelectHandler __instance) => ForgetSession(__instance);
+    private static void GroupReset(ItemMultiSelectHandler __instance)
+    {
+        ForgetSession(__instance);
+        _gridPress = null;
+    }
 
     [HarmonyPostfix, HarmonyPatch(typeof(ItemMultiSelectHandler), "EndGroupDrag")]
     private static void GroupEnded(ItemMultiSelectHandler __instance) => ForgetSession(__instance);
@@ -128,37 +137,10 @@ internal static partial class DragAmounts
         if (!_changingHandlers && _session?.Group == group) _session = null;
     }
 
-    [HarmonyPrefix, HarmonyPatch(typeof(ItemMultiSelectHandler), "OnEventMouseMove")]
-    private static bool StartFromEmptySpace(ItemMultiSelectHandler __instance, Vector3 mousePosition)
-    {
-        if (_options == null || _changingHandlers || CurrentExpansion == Expansion.Original
-            || StoreUIManager.Instance.hoveringStoreUI || UIDragHandler.isDraggingAnyUI) return true;
-        string state = ModReflect.Get(__instance, "state").ToString();
-        if (state != "PendingBand" && state != "Banding") return true;
-        var press = ModReflect.Get<Vector3>(__instance, "pressPosition");
-        if ((mousePosition - press).magnitude < __instance.dragThreshold) return true;
-        var inventory = ModReflect.Get<GameInventory>(__instance, "bandInventory");
-        if (inventory == null) return true;
-        var items = inventory.childItems.OfType<GameItemElement>().Where(item => Selectable(item, inventory)).ToList();
-        if (items.Count == 0) return true;
-        var band = new BandStart(__instance);
-        _changingHandlers = true;
-        try
-        {
-            ModReflect.Call(__instance, "HideBand");
-            FillSelection(__instance, items);
-            ModReflect.Call(__instance, "StartGroupDrag");
-            // Anchor at the mouse-down position, just like an ordinary group drag.
-            Vector2 origin = RenderHandler.current.overlayRoot.rectTransform.InverseTransformPoint(press);
-            foreach (var item in Items(__instance)) Offsets(__instance)[item] = HomePosition(item) - origin;
-            _session = new Session(__instance) { Band = band, Mode = Expansion.Inventory };
-        }
-        finally { _changingHandlers = false; }
-        return false;
-    }
-
     private static bool Selectable(GameItemElement item, GameInventory home) =>
-        Eligible(item, home) && item.handler != null && item.handler.gameObject.activeInHierarchy;
+        Eligible(item, home) && Visible(item);
+
+    private static bool Visible(GameItemElement item) => item.handler != null && item.handler.gameObject.activeInHierarchy;
 
     internal static bool Eligible(GameItem item, GameInventory home) =>
         item.parentInventory == home
@@ -246,7 +228,6 @@ internal static partial class DragAmounts
     {
         internal readonly ItemMultiSelectHandler Group;
         internal SingleDrag? Single;
-        internal BandStart? Band;
         internal Expansion Mode;
         private readonly SelectionKinds _kinds;
         private readonly Dictionary<GameItemElement, Vector2> _homePositions;
@@ -260,8 +241,6 @@ internal static partial class DragAmounts
 
         internal void SetExpansion(Expansion mode)
         {
-            // Both modifiers mean the whole inventory when the drag began on empty space.
-            if (Band != null && mode != Expansion.Original) mode = Expansion.Inventory;
             if (mode == Mode) return;
             if (mode == Expansion.Original) { Shrink(); return; }
             var candidates = _kinds.MatchingItems(mode == Expansion.Inventory).OfType<GameItemElement>()
@@ -296,11 +275,6 @@ internal static partial class DragAmounts
         internal void Shrink()
         {
             Mode = Expansion.Original;
-            if (Band != null)
-            {
-                Band.Resume(Group);
-                return;
-            }
             RetainItems(_kinds.Originals);
             ModReflect.Call(Group, "ClearDropTarget");
             if (Items(Group).Count == 0)
@@ -367,32 +341,6 @@ internal static partial class DragAmounts
                 ModReflect.Call(_handler, "Drag", Vector3.zero);
             }
             finally { _changingHandlers = false; }
-        }
-    }
-
-    private sealed class BandStart
-    {
-        private readonly object _state;
-        private readonly Vector3 _press;
-        private readonly GameInventory _inventory;
-        private readonly PixelWindow _window;
-
-        internal BandStart(ItemMultiSelectHandler group)
-        {
-            _state = ModReflect.Get(group, "state");
-            _press = ModReflect.Get<Vector3>(group, "pressPosition");
-            _inventory = ModReflect.Get<GameInventory>(group, "bandInventory");
-            _window = ModReflect.Get<PixelWindow>(group, "bandWindow");
-        }
-
-        internal void Resume(ItemMultiSelectHandler group)
-        {
-            group.Cancel();
-            ModReflect.Set(group, "state", _state);
-            ModReflect.Set(group, "pressPosition", _press);
-            ModReflect.Set(group, "bandInventory", _inventory);
-            ModReflect.Set(group, "bandWindow", _window);
-            ModReflect.Call(group, "OnEventMouseMove", Input.mousePosition, Vector3.zero);
         }
     }
 }

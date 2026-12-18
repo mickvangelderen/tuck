@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using UnityEngine;
 
 namespace Tuck.Mod.Tests;
 
@@ -18,6 +19,97 @@ public class DragAmountsTests : IDisposable
     }
 
     public void Dispose() => UISettings.current = _previousSettings;
+
+    [Fact]
+    public void EmptyCellDragUsesOnlyMovableItemsFromThePressedGrid()
+    {
+        var bolt = new Item("bolt");
+        var nut = new Item("nut");
+        var pinned = new Item("bolt");
+        pinned.EnableTag(ItemPinHelper.PINNED_TAG);
+        var locked = new Item("locked") { mayInventoryRemoveItemFunc = (_, _) => false };
+        var source = Grid(bolt, nut, pinned, locked);
+        var group = BandHandler();
+        var press = Assert.IsType<DragAmounts.GridPress>(DragAmounts.GridPress.At(group, source, new(72, -8)));
+        Assert.False(press.Update(DragAmounts.Expansion.Matching)); // Still below the drag threshold.
+
+        var other = Grid(new Item("bolt"), new Item("wire"));
+        ModReflect.Get<List<GameInventory>>(group, "bandInventories").AddRange([source, other]);
+        ModReflect.Set(group, "state", Enum.Parse(ModReflect.Get(group, "state").GetType(), "Banding"));
+        Assert.Equal([bolt, nut], press.MovableItems());
+    }
+
+    [Fact]
+    public void PressOutsideUsableGridCellsCannotPromoteASelection()
+    {
+        var group = BandHandler();
+        var grid = Grid(new Item("bolt"));
+        ModReflect.Set(grid, "inventoryShape", new GridShapeBuilder().SetData([0, 1, 0, 0], 2).SetDataOutside(1));
+        Assert.Null(DragAmounts.GridPress.At(group, null, default));
+        Assert.Null(DragAmounts.GridPress.At(group, grid, new(-1, -8)));
+        Assert.Null(DragAmounts.GridPress.At(group, grid, new(24, -8))); // Cutout
+        Assert.NotNull(DragAmounts.GridPress.At(group, grid, new(24, -24)));
+
+        var scroll = (GameGridScrollableInventory)RuntimeHelpers.GetUninitializedObject(typeof(GameGridScrollableInventory));
+        ModReflect.Set(scroll, "width", 2);
+        ModReflect.Set(scroll, "heightPixels", 32);
+        Assert.NotNull(DragAmounts.GridPress.At(group, scroll, new(31, -31)));
+        Assert.Null(DragAmounts.GridPress.At(group, scroll, new(33, -8))); // Scrollbar
+        Assert.Null(DragAmounts.GridPress.At(group, scroll, new(8, -32)));
+    }
+
+    [Fact]
+    public void BandRemembersOnlyOpenWindowsBelongingToPickedUpItems()
+    {
+        var bag = new Item("bag");
+        var other = new Item("other");
+        var content = (PixelWindow)RuntimeHelpers.GetUninitializedObject(typeof(PixelWindow));
+        var examine = (PixelWindow)RuntimeHelpers.GetUninitializedObject(typeof(PixelWindow));
+        var unrelated = (PixelWindow)RuntimeHelpers.GetUninitializedObject(typeof(PixelWindow));
+        ModReflect.Set(bag, "contentWindow", content);
+        ModReflect.Set(bag, "examineWindow", examine);
+        ModReflect.Set(other, "contentWindow", unrelated);
+
+        Assert.Equal([content], DragAmounts.Band.OpenWindows([bag], [content, unrelated]));
+        Assert.Equal([content, examine], DragAmounts.Band.OpenWindows([bag], [content, unrelated, examine]));
+    }
+
+    [Fact]
+    public void SwitchingModifiersKeepsTheOriginalBandUntilRestored()
+    {
+        var group = BandHandler();
+        var press = new Vector3(109, 248, 0);
+        ModReflect.Set(group, "pressPosition", press);
+        var banding = Enum.Parse(ModReflect.Get(group, "state").GetType(), "Banding");
+        var band = new DragAmounts.Band(banding, []);
+        ModReflect.Set(group, "state", Enum.Parse(banding.GetType(), "GroupDragging"));
+        ModReflect.Set(group, "hoverInventory", Grid(new Item("wire")));
+        ModReflect.Set(group, "precisePlacementActive", true);
+
+        // Stand in for Unity starting the group drag, then change keys with the pointer stationary.
+        var drag = new DragAmounts.GridPress(group, Grid());
+        var saved = typeof(DragAmounts.GridPress).GetField("_band", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        saved.SetValue(drag, band);
+        Assert.True(drag.Update(DragAmounts.Expansion.Inventory));
+        Assert.True(drag.Update(DragAmounts.Expansion.Matching));
+        Assert.Same(band, saved.GetValue(drag));
+        band.Restore(group);
+
+        Assert.Equal(banding, ModReflect.Get(group, "state"));
+        Assert.Equal(press, ModReflect.Get<Vector3>(group, "pressPosition"));
+        Assert.Null(ModReflect.Get(group, "hoverInventory"));
+        Assert.False(ModReflect.Get<bool>(group, "precisePlacementActive"));
+    }
+
+    private static ItemMultiSelectHandler BandHandler()
+    {
+        var group = (ItemMultiSelectHandler)RuntimeHelpers.GetUninitializedObject(typeof(ItemMultiSelectHandler));
+        foreach (var field in typeof(ItemMultiSelectHandler).GetFields(BindingFlags.Instance | BindingFlags.NonPublic))
+            if (field.IsInitOnly && field.FieldType.IsGenericType)
+                field.SetValue(group, Activator.CreateInstance(field.FieldType));
+        ModReflect.Set(group, "state", Enum.Parse(ModReflect.Get(group, "state").GetType(), "PendingBand"));
+        return group;
+    }
 
     [Fact]
     public void ResumingSingleDragOnlyWritesWritableGameMembers()
@@ -154,7 +246,7 @@ public class DragAmountsTests : IDisposable
         typeof(GameGridInventory).GetField("items", BindingFlags.Instance | BindingFlags.NonPublic)!
             .SetValue(grid, items.Cast<GameItem>().ToList());
         typeof(GameGridInventory).GetField("<inventoryShape>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .SetValue(grid, new GridShapeBuilder(items.Length, 1) { outside = 1 }.SetDataFill(0));
+            .SetValue(grid, new GridShapeBuilder(items.Length + 1, 1) { outside = 1 }.SetDataFill(0));
         for (int i = 0; i < items.Length; i++)
         {
             items[i].parentInventory = grid;
