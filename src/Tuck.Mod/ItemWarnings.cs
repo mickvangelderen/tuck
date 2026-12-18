@@ -113,7 +113,7 @@ internal static class ItemWarnings
         var source = slot.childItem;
         // Nightly converters depend on the service, not the daytime cash check in CanSupply.
         bool powered = CurrentConverterHelper.IsCurrentConverter(source)
-            ? CurrentConverterHelper.IsOn(source) && (converterAvailable ?? ConverterAvailable())
+            ? CurrentConverterHelper.IsOn(source) && (converterAvailable ?? ConverterAvailable()) && !HiddenStashHelper.IsInStash(source)
             : PowerHelper.CanDrawPowerSource(source, required);
         return !powered && (!repackager || HasRepackagerTarget(item));
     }
