@@ -91,6 +91,39 @@ public class OutputCapacityTests
         Assert.False(OutputCapacity.Applies(machine, 0));
     }
 
+    [Theory]
+    [InlineData(RecyclerHelper.IDENTIFIER, RecyclerHelper.GRID_WIDTH, RecyclerHelper.GRID_HEIGHT, 35, 28)]
+    [InlineData(DeconstructorHelper.IDENTIFIER, DeconstructorHelper.OUTPUT_WIDTH, DeconstructorHelper.OUTPUT_HEIGHT, 104, 84)]
+    public void RecoveredMaterialsWarnByOutputSpaceAlone(string id, int width, int height, int full, int eightyPercent)
+    {
+        var input = id == DeconstructorHelper.IDENTIFIER
+            ? Grid(DeconstructorHelper.INPUT_WIDTH, DeconstructorHelper.INPUT_HEIGHT) : Grid(width, height);
+        Fill(input, input.inventoryShape.width * input.inventoryShape.height);
+        var output = Grid(width, height);
+        var intake = Raw<MachineryIntake>();
+        Set(intake, nameof(MachineryIntake.content), output);
+        var machine = Machine(id, ("input", input), ("output", intake));
+        Assert.False(OutputCapacity.Applies(machine, 0));
+
+        foreach (var (threshold, limit) in new[] { (80, eightyPercent), (100, full) })
+        {
+            Fill(output, limit);
+            var items = MissingIngredients.Items(output);
+            var last = items[^1];
+            items.Remove(last);
+            items.RemoveAll(i => i.modifiedShape.minX < 3 && i.modifiedShape.minY < 3);
+            var pack = new Item("compacted_scrap_metal") { modifiedShape = new GridShapeBuilder(3, 3).SetDataFill(1) };
+            pack.modifiedState.EnableTag(MaterialCompactorHelper.COMPACTED_TAG);
+            pack.Tag(MaterialCompactorHelper.COMPACTED_COUNT_INT, 1);
+            items.Add(pack);
+            Assert.False(OutputCapacity.Applies(machine, threshold));
+            pack.Tag(MaterialCompactorHelper.COMPACTED_COUNT_INT, MaterialCompactorHelper.MAX_STACK);
+            Assert.False(OutputCapacity.Applies(machine, threshold));
+            items.Add(last);
+            Assert.True(OutputCapacity.Applies(machine, threshold));
+        }
+    }
+
     [Fact]
     public void EitherPressOutputCanTriggerOneWarningWithoutCombiningOccupancy()
     {
