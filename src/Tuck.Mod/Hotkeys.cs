@@ -149,9 +149,12 @@ internal sealed class Hotkeys : MonoBehaviour
         foreach (var hotkey in _all) hotkey.Cancel();
     }
 
-    // Also used by Tuck's mouse interaction, which has always shared these restrictions.
+    // The coordinator handles key-down later in StoreUIManager.Update and ends capture
+    // in that same frame. Skip the press so it cannot start a hold or trigger Pack.
+    internal static bool CanUseHotkeys() => !MachineStorageCoordinator.IsBusy && CanUseControls();
+
     internal static bool CanUseGroundControls(AfterhourGroundControls controls) =>
-        CanUseHotkeys() && CanUseNightHotkeys(MapUIManager.Instance) && GroundAvailable(controls);
+        CanUseControls() && CanUseNightHotkeys(MapUIManager.Instance) && GroundAvailable(controls);
 
     private static bool GroundAvailable(AfterhourGroundControls? controls) =>
         controls != null && controls.IsAvailable
@@ -162,7 +165,7 @@ internal sealed class Hotkeys : MonoBehaviour
         map != null && map.Current != null && !map.IsInTransit
         && !KeyBindHelper.SuppressHotkeys && !Interactable.isPaused;
 
-    private static bool CanUseHotkeys()
+    private static bool CanUseControls()
     {
         // Typing E or T into a text field must not also sleep or open the tablet.
         // Evidence:

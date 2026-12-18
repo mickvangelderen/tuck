@@ -317,6 +317,34 @@ public class HotkeyTests : IDisposable
     }
 
     [Theory]
+    [InlineData("capturingPreset")]
+    [InlineData("pickingPreset")]
+    public void EditingAStoragePresetBlocksPackAndDeclineUntilAFreshPress(string field)
+    {
+        var pack = new Hotkey(_options.Pack);
+        var decline = new Hotkey(_options.Decline, _options.DeclineHoldDuration, _options.HoldTimeoutDuration);
+        var preset = typeof(MachineStorageCoordinator).GetField(field, BindingFlags.Static | BindingFlags.NonPublic)!;
+        var previous = preset.GetValue(null);
+        try
+        {
+            preset.SetValue(null, new MachineStorageCoordinator.Preset());
+            Assert.False(pack.Poll(Hotkeys.CanUseHotkeys(), 10f, pressed: true, held: true, released: false));
+            Assert.False(decline.Poll(Hotkeys.CanUseHotkeys(), 10f, pressed: true, held: true, released: false));
+        }
+        finally { preset.SetValue(null, previous); }
+
+        // Assignment ends on key-down. The key is still down when shortcuts resume.
+        Assert.True(Hotkeys.CanUseHotkeys());
+        Assert.False(Hold(pack, 10.5f));
+        Assert.False(Hold(decline, 10.5f));
+        Assert.False(Release(pack, 10.6f));
+        Assert.False(Release(decline, 10.6f));
+        Assert.True(Press(pack, 20f));
+        Assert.False(Press(decline, 20f));
+        Assert.True(Release(decline, 20.5f));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void SwitchingBetweenBuyAndWholesaleCancelsTheHoldUntilAFreshPress(bool initiallyBuyAvailable)
