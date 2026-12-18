@@ -86,9 +86,12 @@ internal static class MissingIngredients
             case "plant_dna_manipulator":
                 return !Working(item) && DnaInputsMissing(item);
             case "desequencer":
-                if (item.GetTagReadonly("DESEQUENCER_STATE_TAG").GetString() != "STATE_READY" ||
+                if (item.ReadTagString(MachineDesequencer.DESEQUENCER_STATE_TAG) != MachineDesequencer.STATE_READY ||
                     Slot(item, 2) is not { } program || Slot(item, 3) is not { } card) return false;
-                return program.childItem == null || card.childItem == null || !card.childItem.IsGameItemType("ACCESS_CARD");
+                if (program.childItem == null || card.childItem == null) return true;
+                if (!HackedKeycardHelper.IsHackedKeycard(card.childItem)) return !card.childItem.IsGameItemType("ACCESS_CARD");
+                string target = program.childItem.ReadTagString(MachineDesequencer.DESEQUENCER_TARGET_ID_TAG);
+                return HackedKeycardHelper.GetKeycardLockId(target) == null;
             case "moisture_farm":
                 return Slot(item, 2) is { childItem: null };
             case "evaporator":

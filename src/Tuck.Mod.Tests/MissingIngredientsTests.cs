@@ -335,6 +335,28 @@ public class MissingIngredientsTests
     }
 
     [Fact]
+    public void HackedKeycardsRequireASupportedLockWithoutWritingCharges()
+    {
+        var card = new Item(HackedKeycardHelper.IDENTIFIER);
+        card.EnableTag(HackedKeycardHelper.HACKED_KEYCARD_TAG);
+        var program = new Item("program");
+        var slot = Slot();
+        var machine = Machine("desequencer", Slot(), Grid(), slot, Slot(card));
+        machine.Set(MachineDesequencer.DESEQUENCER_STATE_TAG, MachineDesequencer.STATE_READY);
+        Assert.True(MissingIngredients.Applies(machine));
+        Put(slot, program);
+        Assert.True(MissingIngredients.Applies(machine));
+        Assert.False(program.modifiedState.TryGetTag(MachineDesequencer.DESEQUENCER_TARGET_ID_TAG, out _));
+        program.Set(MachineDesequencer.DESEQUENCER_TARGET_ID_TAG, "sec_keycard");
+        Assert.False(MissingIngredients.Applies(machine));
+        Assert.Equal(0, HackedKeycardHelper.GetTotalCharges(card));
+        program.Set(MachineDesequencer.DESEQUENCER_TARGET_ID_TAG, "unsupported");
+        Assert.True(MissingIngredients.Applies(machine));
+        machine.Set(MachineDesequencer.DESEQUENCER_STATE_TAG, MachineDesequencer.STATE_DESEQUENCING);
+        Assert.False(MissingIngredients.Applies(machine));
+    }
+
+    [Fact]
     public void DesequencerRequiresProgramAndAccessCardOnlyWhenReady()
     {
         var program = Slot();
