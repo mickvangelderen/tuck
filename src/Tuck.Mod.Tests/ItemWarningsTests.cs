@@ -23,6 +23,67 @@ public class ItemWarningsTests
     }
 
     [Theory]
+    [InlineData(RecyclerHelper.IDENTIFIER, RecyclerHelper.BASE_POWER)]
+    [InlineData(DeconstructorHelper.IDENTIFIER, DeconstructorHelper.BASE_POWER)]
+    [InlineData(AmmoPressHelper.IDENTIFIER, AmmoPressHelper.BASE_POWER)]
+    public void JunkerMachineWarningsTrackNativePowerAndEfficiencyUpgrades(string id, int cost)
+    {
+        var machine = Machine(cost, out var battery);
+        machine.identifier = id;
+        machine.EnableTag(MachineHelper.MACHINE_RECHARGABLE_TAG);
+        MachineryHelper.InitMachinery(machine, cost);
+        CheckThreshold(cost);
+        if (id == AmmoPressHelper.IDENTIFIER)
+        {
+            machine.ModifyTag(AmmoPressHelper.POWER_UPGRADE_COUNT_INT, tag => tag.Enable().SetInt(1));
+            AmmoPressHelper.ApplyUpgrades(machine);
+        }
+        else
+        {
+            machine.ModifyTag(ModuleHelper.TOTAL_PERCENTAGE_POWER_BONUS_INT, tag => tag.Enable().SetInt(50));
+            ModuleHelper.ApplyBasicModuleEffect(null, null, machine);
+        }
+        int reduced = MachineryHelper.GetMachinePowerUsage(machine);
+        Assert.InRange(reduced, 1, cost - 1);
+        CheckThreshold(reduced);
+
+        void CheckThreshold(int required)
+        {
+            foreach (int energy in new[] { required - 1, required })
+            {
+                battery!.Set(PowerHelper.POWER_SOURCE_ITEM_ENERGY, energy);
+                Assert.Equal(energy < required, HasLowBattery(machine));
+                Assert.Equal(MachineHelper.CanPower(machine), !HasLowBattery(machine));
+                Assert.Equal(energy, battery.ReadTagInt(PowerHelper.POWER_SOURCE_ITEM_ENERGY));
+            }
+        }
+    }
+
+    [Fact]
+    public void NativePressAdvancesBothJobsOnOneNightOfPower()
+    {
+        var press = Machine(6, out var battery);
+        press.identifier = AmmoPressHelper.IDENTIFIER;
+        press.EnableTag("IS_OWNED_TAG");
+        press.EnableTag(MachineHelper.MACHINE_RECHARGABLE_TAG);
+        MachineryHelper.InitMachinery(press, AmmoPressHelper.BASE_POWER);
+        press.ModifyTag(MachineProgressHelper.MACHINE_STATE_TAG, tag => tag.Enable().SetString(MachineProgressHelper.STATE_WORKING));
+        press.ModifyTag(MachineProgressHelper.MACHINE_PROGRESS_TARGET_TAG, tag => tag.Enable().SetInt(80));
+        press.ModifyTag(AmmoPressHelper.CLEAN_OUTPUT_ID_STRING, tag => tag.Enable().SetString("casing_10"));
+        press.ModifyTag(AmmoPressHelper.CLEAN_TARGET_INT, tag => tag.Enable().SetInt(80));
+        Assert.False(HasLowBattery(press));
+        Assert.Equal(6, battery!.ReadTagInt(PowerHelper.POWER_SOURCE_ITEM_ENERGY));
+
+        // Both jobs are mid-cycle, so neither needs to consume inputs or place a product.
+        var grid = Raw<GameGridInventory>();
+        AmmoPressHelper.RunNightWithCleaning(press, MachineHelper.GetBatterySlot(press), grid, grid, grid, grid, grid, grid, grid);
+        Assert.Equal(40, press.ReadTagInt(MachineProgressHelper.MACHINE_PROGRESS_CURRENT_TAG));
+        Assert.Equal(40, press.ReadTagInt(AmmoPressHelper.CLEAN_PROGRESS_INT));
+        Assert.Equal(0, battery.ReadTagInt(PowerHelper.POWER_SOURCE_ITEM_ENERGY));
+        Assert.True(HasLowBattery(press));
+    }
+
+    [Theory]
     [InlineData(0, 16)]
     [InlineData(17, 16)]
     [InlineData(16, 32)]
