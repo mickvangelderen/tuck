@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using global::Tuck.PackSolver;
 using global::Tuck.PackSolver.Solvers;
 using Tuck.Mod.Packing;
 
@@ -146,12 +147,8 @@ public class BackpackReturnTests : IDisposable
         if (!containerRemoved) AssertPlacement(bag, 3, 2, 1, true);
     }
 
-    [Fact]
-    public void PackCollectsJacksonPurchasesFromBothCountersAfterPaging()
+    private GridInventory EquipBackpack()
     {
-        var front = Grid();
-        Field(_entry, typeof(EmporiumEntry), "<frontInvinvElement>k__BackingField", front);
-        var back = _entry.backInvinvElement;
         var bag = new Item("backpack_small");
         var contents = Grid();
         var window = Raw<PixelWindow>();
@@ -159,6 +156,16 @@ public class BackpackReturnTests : IDisposable
         Field(bag, typeof(GameItem), "<contentWindow>k__BackingField", window);
         ContainerHelper.InitBackpackItem(contents, bag);
         Put(bag, _entry.afterhourPocketSlotInvBackpack);
+        return contents;
+    }
+
+    [Fact]
+    public void PackCollectsJacksonPurchasesFromBothCountersAfterPaging()
+    {
+        var front = Grid();
+        Field(_entry, typeof(EmporiumEntry), "<frontInvinvElement>k__BackingField", front);
+        var back = _entry.backInvinvElement;
+        var contents = EquipBackpack();
 
         // Use the game's selection for ShowPageByOffset without the Unity drag and UI handlers.
         var sellers = typeof(StockPageHelper).GetMethod("SellerItemsOnCounters", BindingFlags.NonPublic | BindingFlags.Static)!
@@ -203,6 +210,89 @@ public class BackpackReturnTests : IDisposable
         Assert.Same(currentStock, Assert.Single(front.childItems));
         Assert.Same(firstStock, Assert.Single(firstPage.childItems));
         Assert.Same(secondStock, Assert.Single(secondPage.childItems));
+    }
+
+    private static MachineryPanelRow MachineryContents(GameItem owner, params GameGridInventory[] grids)
+    {
+        var row = Raw<MachineryPanelRow>();
+        var panels = grids.Select(grid =>
+        {
+            var panel = Raw<MachineryPanel>();
+            Field(panel, typeof(MachineryPanel), "<content>k__BackingField", grid);
+            return panel;
+        }).ToList();
+        Field(row, typeof(MachineryPanelRow), "panels", panels);
+        var window = Raw<PixelWindow>();
+        Field(window, typeof(PixelWindow), "<childElement>k__BackingField", row);
+        Field(owner, typeof(GameItem), "<contentWindow>k__BackingField", window);
+        return row;
+    }
+
+    [Fact]
+    public void PackMovesRuinedHullWithoutOpeningOrRearrangingItsPuzzle()
+    {
+        var bag = EquipBackpack();
+        var hull = new Item("ruined_machine_small") { unitValue = RuinedMachineHelper.GetMachinePrice(0) };
+        hull.EnableTag("CONTAINER_TAG");
+        hull.EnableTag("NESTABLE_DEVICE_TAG");
+        hull.EnableTag(RuinedMachineHelper.RUINED_MACHINE_V2_TAG);
+        hull.EnableTag(RuinedMachineHelper.RUINED_MACHINE_POPULATED_TAG);
+        var outside = Grid();
+        var inside = Grid();
+        var cache = Grid();
+        outside.identifier = RuinedMachineHelper.EXTERNAL_GRID_ID;
+        inside.identifier = RuinedMachineHelper.INTERNAL_GRID_ID;
+        cache.identifier = RuinedMachineHelper.CACHE_GRID_ID;
+        RuinedMachineHelper.SetupPuzzleGrid(outside);
+        RuinedMachineHelper.SetupPuzzleGrid(inside);
+        var row = MachineryContents(hull, outside, inside, cache);
+        var cachePanel = row.GetPanel(RuinedMachineHelper.CACHE_COLUMN);
+        Field(cachePanel, typeof(MachineryPanel), "<isHidden>k__BackingField", true);
+        hull.contentWindow.openCallback = () => throw new Exception("Packing must not open a salvage puzzle.");
+
+        var swiper = new Item("rm_card_swiper");
+        RuinedMachineHelper.InitCardSwiper(swiper, "LOCK_ID_ENG");
+        var device = new Item("rm_anti_tamper_powered");
+        RuinedMachineHelper.InitAntiTamper(device);
+        var battery = new Item("energy_credit");
+        battery.EnableTag("power_source_item");
+        battery.ModifyTag("power_source_item_energy", t => t.Enable().SetInt(24));
+        device.modifiedShape = new GridShapeBuilder(device.shape).SetPosition(1, 0);
+        battery.modifiedShape = new GridShapeBuilder(battery.shape).SetPosition(2, 0);
+        Put(swiper, outside);
+        Put(device, outside);
+        Put(battery, outside);
+        Assert.True(RuinedMachineHelper.IsAntiTamperArmed(device));
+        Put(hull, _entry.afterhourInventory);
+        var loot = new Item("wire") { unitValue = 16 };
+        GraphUtils.TryAcceptAll(_entry.afterhourInventory, loot);
+
+        var capture = PackCapture.Capture(_entry.afterhourInventory, _entry.afterhourPocketSlotInvBackpack,
+            _entry.afterhourPocketSlotInvLeft, _entry.afterhourPocketSlotInvRight, () => false);
+        var lootId = capture.State.Items.Single(i => i.Identifier == loot.identifier).Id;
+        foreach (var grid in new[] { outside, inside, cache })
+        {
+            var gridId = capture.Bindings.Inventories.Single(i => i.Value == grid).Key;
+            Assert.Throws<InvalidOperationException>(() => PlanReplay.Replay(capture.State,
+                new(capture.State.StateId, [new(lootId, new(gridId, new Placement.Grid(3, 0)))])));
+        }
+        var plan = new ContainerFirstPackSolver().Solve(new(capture.State)).Plan;
+        Assert.Equal(2, plan.Steps.Count);
+        Assert.All(plan.Steps, step => Assert.Same(bag, capture.Bindings.Inventories[step.Destination.InventoryId]));
+        Assert.Equal(ExecutionStatus.Completed, PackExecutor.Execute(capture, plan).Status);
+        Assert.Contains(hull, bag.childItems);
+        Assert.Contains(loot, bag.childItems);
+        Assert.Equal([swiper, device, battery], outside.childItems);
+        AssertPlacement(swiper, 0, 0, 0, false);
+        AssertPlacement(device, 1, 0, 0, false);
+        AssertPlacement(battery, 2, 0, 0, false);
+        Assert.True(RuinedMachineHelper.IsLockedSwiper(swiper));
+        Assert.True(RuinedMachineHelper.IsAntiTamperArmed(device));
+        Assert.Empty(inside.childItems);
+        Assert.Empty(cache.childItems);
+        Assert.True(cachePanel.isHidden);
+        Assert.False(hull.IsTag(RuinedMachineHelper.RUINED_CACHE_REVEALED_TAG));
+        Assert.False(hull.IsTag(RuinedMachineHelper.RUINED_MACHINE_TAMPERED_TAG));
     }
 
     [Fact]
