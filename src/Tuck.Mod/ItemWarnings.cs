@@ -88,10 +88,20 @@ internal static class ItemWarnings
     {
         if (item.identifier is "bottle_printer" or "recharger" or "blender" or "heating_plate" or "chem_finisher" ||
             !item.IsTag(MachineHelper.MACHINE_RECHARGABLE_TAG) || item.IsTag("BROKEN_MACHINE_TAG") ||
-            !MachineryHelper.IsMachineryToggleOn(item) ||
             (item.onCycleEndEarlySlotItemFunc == null && item.onCycleEndSlotItemFunc == null && item.onCycleEndLateSlotItemFunc == null))
             return false;
-        int required = MachineryHelper.GetMachinePowerUsage(item);
+        int required;
+        if (ModuleProgrammerHelper.IsProgrammer(item))
+        {
+            if (!ModuleProgrammerHelper.IsHypertech(item) && ModuleProgrammerHelper.GetEnergy(item) >= ModuleProgrammerHelper.MAX_ENERGY)
+                return false;
+            required = ModuleProgrammerHelper.GetNightlyRate(item);
+        }
+        else
+        {
+            if (!MachineryHelper.IsMachineryToggleOn(item)) return false;
+            required = MachineryHelper.GetMachinePowerUsage(item);
+        }
         var slot = MachineHelper.GetBatterySlot(item);
         if (required <= 0 || slot == null) return false;
         var source = slot.childItem;

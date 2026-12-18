@@ -23,6 +23,30 @@ public class ItemWarningsTests
     }
 
     [Theory]
+    [InlineData(false, 5, 23, true)]
+    [InlineData(false, 5, 24, false)]
+    [InlineData(false, 6, -1, false)]
+    [InlineData(true, 7, 47, true)]
+    [InlineData(true, 7, 48, false)]
+    public void AutomaticProgrammerChargingUsesCapacityAndCurrentRate(bool hypertech, int charges, int energy, bool warning)
+    {
+        var tool = Machine(energy, out var source);
+        tool.identifier = hypertech ? ModuleProgrammerHelper.HYPERTECH_IDENTIFIER : ModuleProgrammerHelper.IDENTIFIER;
+        tool.modifiedState.DisableTag(MachineryHelper.MACHINERY_TAG);
+        tool.modifiedState.EnableTag(ModuleProgrammerHelper.PROGRAMMER_TAG);
+        tool.Set(ModuleProgrammerHelper.CHARGE_INT, charges * ModuleProgrammerHelper.REWRITE_COST);
+        if (hypertech)
+        {
+            tool.modifiedState.EnableTag(ModuleProgrammerHelper.HYPERTECH_TAG);
+            tool.Set(ModuleProgrammerHelper.HYPERTECH_RATE_INT, 48);
+        }
+        Assert.False(MachineryHelper.IsMachineryToggleOn(tool));
+        Assert.Equal(warning, HasLowBattery(tool));
+        Assert.Equal(charges, ModuleProgrammerHelper.GetCharges(tool));
+        if (source != null) Assert.Equal(energy, source.ReadTagInt(PowerHelper.POWER_SOURCE_ITEM_ENERGY));
+    }
+
+    [Theory]
     [InlineData(RecyclerHelper.IDENTIFIER, RecyclerHelper.BASE_POWER)]
     [InlineData(DeconstructorHelper.IDENTIFIER, DeconstructorHelper.BASE_POWER)]
     [InlineData(AmmoPressHelper.IDENTIFIER, AmmoPressHelper.BASE_POWER)]
