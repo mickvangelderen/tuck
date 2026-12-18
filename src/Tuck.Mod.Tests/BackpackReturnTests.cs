@@ -296,6 +296,51 @@ public class BackpackReturnTests : IDisposable
     }
 
     [Fact]
+    public void PackCountsRemainingUsesAndCompactedMaterialsOnceAloneAndTogether()
+    {
+        var powder = new Item("gun_powder");
+        AmmoPressHelper.InitComponent(powder, "powder", 90, uses: 60);
+        UseCountHelper.Use(powder, 36);
+        AmmoPressHelper.RefreshComponentValue(powder);
+        Assert.Equal(36, powder.GetValue());
+
+        var wire = MaterialCompactorHelper.KindOfMaterial("wire");
+        var tool = new Item(wire.toolId) { unitValue = MaterialCompactorHelper.TOOL_VALUE };
+        tool.EnableTag(MaterialCompactorHelper.TOOL_TAG);
+        var storage = Grid(6, 3);
+        MachineryContents(tool, storage);
+        var spool = new Item(wire.compactedId) { unitValue = wire.materialValue };
+        spool.EnableTag(MaterialCompactorHelper.COMPACTED_TAG);
+        spool.ModifyTag(MaterialCompactorHelper.COMPACTED_COUNT_INT, t => t.Enable().SetInt(1));
+        spool.shape = new GridShapeBuilder(3, 3).SetDataFill(1);
+        spool.modifiedShape = spool.shape.Clone();
+        Put(spool, storage);
+        Assert.True(MaterialCompactorHelper.TryPackUnit(tool, wire, wire.materialValue));
+        Assert.Equal(32, spool.GetValue());
+
+        CapturedPack Capture() => PackCapture.Capture(_entry.afterhourInventory, _entry.afterhourPocketSlotInvBackpack,
+            _entry.afterhourPocketSlotInvLeft, _entry.afterhourPocketSlotInvRight, () => false);
+        foreach (var item in new[] { spool, powder })
+        {
+            Put(item, _entry.afterhourPocketSlotInvRight);
+            Assert.Equal(item.GetValue(), PlanReplay.ReturnedValue(Capture().State));
+            GraphUtils.TryAcceptAll(_entry.afterhourInventory, item);
+        }
+
+        Put(tool, _entry.afterhourPocketSlotInvLeft);
+        var capture = Capture();
+        var result = new ContainerFirstPackSolver().Solve(new(capture.State));
+        Assert.Equal(tool.GetValue(), result.InitialValue);
+        Assert.Equal(tool.GetValue() + spool.GetValue() + powder.GetValue(), result.FinalValue);
+        Assert.Equal(ExecutionStatus.Completed, PackExecutor.Execute(capture, result.Plan).Status);
+        Assert.Same(spool, Assert.Single(storage.childItems));
+        Assert.Same(powder, _entry.afterhourPocketSlotInvRight.childItem);
+        Assert.Equal(2, MaterialCompactorHelper.GetCount(spool));
+        Assert.Equal(24, AmmoPressHelper.GetUsesLeft(powder));
+        Assert.Equal(result.FinalValue, PlanReplay.ReturnedValue(Capture().State));
+    }
+
+    [Fact]
     public void JacksonRestoresBagAfterShopContentsAndBeforePurchases()
     {
         var bag = Bag(0, 0, 1, true);
@@ -385,12 +430,12 @@ public class BackpackReturnTests : IDisposable
     private static void Field(object obj, Type type, string name, object? value) =>
         type.GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(obj, value);
 
-    private static GridInventory Grid()
+    private static GridInventory Grid(int width = 8, int height = 6)
     {
         var grid = Raw<GridInventory>();
         Field(grid, typeof(GameGridInventory), "items", new List<GameItem>());
         Field(grid, typeof(GameGridInventory), "<inventoryShape>k__BackingField",
-            new GridShapeBuilder(8, 6) { outside = 1 }.SetDataFill(0));
+            new GridShapeBuilder(width, height) { outside = 1 }.SetDataFill(0));
         return grid;
     }
 
