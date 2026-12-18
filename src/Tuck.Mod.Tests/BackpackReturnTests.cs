@@ -1,5 +1,7 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using global::Tuck.PackSolver.Solvers;
+using Tuck.Mod.Packing;
 
 namespace Tuck.Mod.Tests;
 
@@ -145,6 +147,65 @@ public class BackpackReturnTests : IDisposable
     }
 
     [Fact]
+    public void PackCollectsJacksonPurchasesFromBothCountersAfterPaging()
+    {
+        var front = Grid();
+        Field(_entry, typeof(EmporiumEntry), "<frontInvinvElement>k__BackingField", front);
+        var back = _entry.backInvinvElement;
+        var bag = new Item("backpack_small");
+        var contents = Grid();
+        var window = Raw<PixelWindow>();
+        Field(window, typeof(PixelWindow), "<childElement>k__BackingField", contents);
+        Field(bag, typeof(GameItem), "<contentWindow>k__BackingField", window);
+        ContainerHelper.InitBackpackItem(contents, bag);
+        Put(bag, _entry.afterhourPocketSlotInvBackpack);
+
+        // Use the game's selection for ShowPageByOffset without the Unity drag and UI handlers.
+        var sellers = typeof(StockPageHelper).GetMethod("SellerItemsOnCounters", BindingFlags.NonPublic | BindingFlags.Static)!
+            .CreateDelegate<Func<List<GameItem>>>();
+        GameGridInventory StowPage()
+        {
+            var page = Grid();
+            foreach (var item in sellers()) GraphUtils.TryAcceptAll(page, item);
+            return page;
+        }
+        Item Show(string id)
+        {
+            var item = new Item(id) { unitValue = 30 };
+            GeneralHelper.SetItemOwned(item, false);
+            GraphUtils.TryAcceptAll(front, item);
+            return item;
+        }
+
+        var first = Show("medicine");
+        var firstStock = Show("pills");
+        GeneralHelper.SetItemOwned(first);
+        var firstPage = StowPage();
+        var second = Show("injector");
+        var secondStock = Show("water");
+        GraphUtils.TryAcceptAll(back, second);
+        GeneralHelper.SetItemOwned(second);
+        var secondPage = StowPage();
+        var currentStock = Show("bandage");
+        Assert.Same(front, first.parentInventory);
+        Assert.Same(back, second.parentInventory);
+
+        var capture = PackCapture.Capture(_entry.afterhourInventory, _entry.afterhourPocketSlotInvBackpack,
+            _entry.afterhourPocketSlotInvLeft, _entry.afterhourPocketSlotInvRight, () => false,
+            new Dictionary<string, GameInventory> { ["counter-front"] = front, ["counter-back"] = back });
+        var plan = new ContainerFirstPackSolver().Solve(new(capture.State)).Plan;
+        Assert.Equal(2, plan.Steps.Count);
+        Assert.Equal(ExecutionStatus.Completed, PackExecutor.Execute(capture, plan).Status);
+        Assert.Equal(2, contents.childItems.Count);
+        Assert.Contains(first, contents.childItems);
+        Assert.Contains(second, contents.childItems);
+        Assert.Empty(back.childItems);
+        Assert.Same(currentStock, Assert.Single(front.childItems));
+        Assert.Same(firstStock, Assert.Single(firstPage.childItems));
+        Assert.Same(secondStock, Assert.Single(secondPage.childItems));
+    }
+
+    [Fact]
     public void JacksonRestoresBagAfterShopContentsAndBeforePurchases()
     {
         var bag = Bag(0, 0, 1, true);
@@ -247,6 +308,7 @@ public class BackpackReturnTests : IDisposable
     private sealed class GridInventory : GameGridInventory
     {
         private GridInventory() : base(1, 1) { }
+        public override void Validate() { }
         private List<GameItem> Items => (List<GameItem>)typeof(GameGridInventory)
             .GetField("items", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(this)!;
         public override bool UncheckedAccept(GameItem item)
