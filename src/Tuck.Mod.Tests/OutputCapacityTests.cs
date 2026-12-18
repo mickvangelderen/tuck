@@ -154,6 +154,26 @@ public class OutputCapacityTests
         Assert.Equal(warning, OutputCapacity.LiquidAtThreshold(total, total - volume, threshold));
 
     [Fact]
+    public void PurifierOnlyChecksPelletSpaceWithTheGutterflowPressInstalled()
+    {
+        var bottle = Slot(Bottle(1000, 1000));
+        var tray = Grid(6, 4);
+        var intake = Raw<MachineryIntake>();
+        Set(intake, nameof(MachineryIntake.content), tray);
+        var purifier = Machine("water_purifier", ("container", bottle), ("pellet", intake));
+        Fill(tray, 24);
+        Assert.False(OutputCapacity.Applies(purifier, 100));
+        purifier.modifiedState.EnableTag(GutterflowPressHelper.INSTALLED_TAG);
+        Assert.Same(tray, GutterflowPressHelper.GetTray(purifier));
+        Assert.True(OutputCapacity.Applies(purifier, 100));
+        Put(bottle, null);
+        Assert.True(OutputCapacity.Applies(purifier, 100));
+        Fill(tray, 23);
+        Assert.False(OutputCapacity.Applies(purifier, 100));
+        Assert.True(OutputCapacity.Applies(purifier, 95));
+    }
+
+    [Fact]
     public void MissingInvalidAndInputContainersDoNotMasqueradeAsFullOutputs()
     {
         var receiver = Slot();

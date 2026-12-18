@@ -12,6 +12,9 @@ internal static class OutputCapacity
             item.IsTag("BROKEN_MACHINE_TAG") || !MachineryHelper.IsMachineryToggleOn(item) ||
             (item.onCycleEndEarlySlotItemFunc == null && item.onCycleEndSlotItemFunc == null && item.onCycleEndLateSlotItemFunc == null) ||
             item.contentWindow?.childElement is not MachineryPanelRow row) return false;
+        if (item.identifier == GutterflowPressHelper.PURIFIER_ID)
+            return GutterflowPressHelper.IsInstalled(item) && GutterflowPressHelper.GetTray(item) is { } tray &&
+                GridAtThreshold(tray, occupiedPercent);
         if (item.identifier == "plant_dna_manipulator" && !MachineDnaManipulator.IsEjectEnabled(item)) return false;
         string role = item.identifier switch {
             "plant_dna_manipulator" => "eject", "evaporator" => "distillate", "moisture_farm" => "container", _ => "output"
