@@ -174,6 +174,30 @@ public class MissingIngredientsTests
     }
 
     [Fact]
+    public void FurnaceCombinesPackedScrapWithOreAndCountsJunkUnitsSeparately()
+    {
+        var modules = Grid();
+        var scrap = Packed("compacted_scrap_metal", 1);
+        var input = Grid(scrap, new Item("common_ore"));
+        var machine = Machine("furnace", Slot(), modules, input, Grid());
+        Assert.False(MissingIngredients.Applies(machine));
+        Items(modules).Add(new Item("furnace_module_blast"));
+        Assert.True(MissingIngredients.Applies(machine));
+        scrap.Set(MaterialCompactorHelper.COMPACTED_COUNT_INT, 2);
+        Assert.False(MissingIngredients.Applies(machine));
+        Assert.Equal(2, MaterialCompactorHelper.GetCount(scrap));
+
+        var junk = Packed("compacted_junk", 5);
+        Items(input).Clear();
+        Items(input).Add(junk);
+        Items(modules).Add(new Item("furnace_module_junk"));
+        Assert.True(MissingIngredients.Applies(machine));
+        junk.Set(MaterialCompactorHelper.COMPACTED_COUNT_INT, 6);
+        Assert.False(MissingIngredients.Applies(machine));
+        Assert.Equal(6, MaterialCompactorHelper.GetCount(junk));
+    }
+
+    [Fact]
     public void FurnaceAcceptsSixJunkOnlyWithJunkModuleAndFluxIsOptional()
     {
         var modules = Grid();

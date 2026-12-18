@@ -144,14 +144,9 @@ internal static class MissingIngredients
         if (Inventory(item, 1) is not { } modules || Inventory(item, 2) is not { } input) return false;
         bool blast = Items(modules).Exists(i => i.IsID("furnace_module_blast"));
         bool junk = Items(modules).Exists(i => i.IsID("furnace_module_junk"));
-        int metalCount = 0, junkCount = 0;
-        // These input bays accept materials directly, never nested containers.
-        foreach (var material in Items(input))
-        {
-            if (material.identifier is "scrap_metal" or "common_ore") metalCount++;
-            else if (material.IsID("junk")) junkCount++;
-        }
-        // Vanilla counts material items, not stack units; flux improves quality but is optional.
-        return metalCount < (blast ? 3 : 2) && !(junk && junkCount >= 6);
+        var materials = Items(input);
+        int metal = MaterialCompactorHelper.CountUnits(materials, "scrap_metal") +
+            MaterialCompactorHelper.CountUnits(materials, "common_ore");
+        return metal < (blast ? 3 : 2) && (!junk || MaterialCompactorHelper.CountUnits(materials, "junk") < 6);
     }
 }
