@@ -20,7 +20,9 @@ internal static class GameRuleCapture
         "IS_OWNED_TAG", "PINNED_TAG", "LOCKED_TAG", "MODULE_STUCK_TAG", "DEBRIS_PILE_TAG", "ITEM_BEHIND_LOCK_TAG",
         "BACKPACK_TAG", "CONTAINER_TAG", "NESTABLE_DEVICE_TAG", "STORABLE_PACKAGE_TAG", "HAZARDOUS_WASTE_TAG", "STORAGE",
         "CAN_USE_ON_NON_OWNED_TAG", "TOOLBOX_ITEM_TAG", "LIQUID_CONTAINER_DROPPER_TAG",
-        "FIREARM", "GUN_MOD", "AMMUNITION", "CHEMICAL_SUPPLIES", "LIQUID_CONTAINER_TAG", "NARCOTIC", "MEDICAL",
+        "FIREARM", "GUN_MOD", "AMMUNITION", "GUN_FRAME_TAG", "SECURITY_SUPPLY", "RELOAD_COMPONENT_TAG", "PRECISION_TOOL_TAG",
+        "HOPPER_INTAKE_TAG", "HOPPER_OUTLET_TAG",
+        "CHEMICAL_SUPPLIES", "LIQUID_CONTAINER_TAG", "NARCOTIC", "MEDICAL",
         "WATER_PURIFICATION_SUPPLY", "CHEMICAL_PRODUCT_TAG", "power_source_item", "armor_item", "ORGAN_ITEM_TAG", "not_purchased"
     };
     internal static readonly string[] IntTags = { "power_source_item_energy", "POWER_SOURCE_ITEM_VALUE_PERCENT_INT",
@@ -63,8 +65,18 @@ internal static class GameRuleCapture
         if (contentGrid && owner!.identifier is "machine_bay" or "machine_bay_ext") return (new(AdmissionKind.MachineBay), null);
         if (contentGrid && OrdinaryContainers.Contains(owner!.identifier)) return (new(AdmissionKind.Container), null);
         if (contentGrid && owner!.identifier == "storage_bay_gun")
-            return (new(AdmissionKind.Container, new[] { "FIREARM", "GUN_MOD", "AMMUNITION" },
-                new[] { "gun_part", "printer_plastic", "screwdriver", "tazer", "stun_gun" }), null);
+        {
+            var tags = new List<string> { "FIREARM", "GUN_MOD", "AMMUNITION", "GUN_FRAME_TAG",
+                "SECURITY_SUPPLY", "RELOAD_COMPONENT_TAG", "PRECISION_TOOL_TAG" };
+            // GameGridInventory admits owned hoppers before checking the bay's item filter.
+            if (!inventory.IsTag("NO_HOPPER_INVENTORY_TAG"))
+            {
+                tags.Add("HOPPER_INTAKE_TAG");
+                tags.Add("HOPPER_OUTLET_TAG");
+            }
+            return (new(AdmissionKind.Container, tags,
+                new[] { "gun_part", "printer_plastic", "filament_spool", "screwdriver", "tazer", "stun_gun" }), null);
+        }
         if (contentGrid && owner!.identifier == "storage_bay_chem")
             return (new(AdmissionKind.Container, new[] { "CHEMICAL_SUPPLIES", "LIQUID_CONTAINER_TAG", "NARCOTIC", "MEDICAL",
                 "WATER_PURIFICATION_SUPPLY", "CHEMICAL_PRODUCT_TAG" }, new[] { "aquascan", "chem_scanner", "chem_module" }), null);

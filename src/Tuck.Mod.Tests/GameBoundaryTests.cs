@@ -25,6 +25,7 @@ public partial class GameBoundaryTests
     private static GameGridInventory Grid(params GameItem[] items)
     {
         var grid = Raw<GameGridInventory>();
+        Field(grid, typeof(TagSystem), "<dict>k__BackingField", new Dictionary<string, TagState>());
         Field(grid, typeof(GameGridInventory), "items", items.ToList());
         Field(grid, typeof(GameGridInventory), "<inventoryShape>k__BackingField", new GridShapeBuilder(4, 2) { outside = 1 }.SetDataFill(0));
         foreach (var item in items) item.parentInventory = grid;
