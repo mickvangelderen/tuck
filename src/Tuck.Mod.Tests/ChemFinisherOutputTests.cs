@@ -132,6 +132,7 @@ public class ChemFinisherOutputTests : IDisposable
             .SetValue(directory, new Dictionary<string, Func<GameItem>> { [Powder] = () => Pack(0, 60) });
         DirectoryMaster.AddDirectory(directory);
         CheckMix();
+        CheckReadiness();
         CheckOriginalProducts();
         CheckFailedPress();
         foreach (var (request, supply, capacity, expected) in new[]
@@ -162,6 +163,22 @@ public class ChemFinisherOutputTests : IDisposable
             Assert.Equal(manualTray.childItems.Select(AmmoPressHelper.GetUsesLeft), tray.childItems.Select(AmmoPressHelper.GetUsesLeft));
             Assert.Null(product.parentInventory);
         }
+    }
+
+    private static void CheckReadiness()
+    {
+        var (machine, input, mix) = Setup(35000, 15000);
+        var tray = Grid(1, 1, Pack(0, 60));
+        var product = new ChemFinisherOutput(Powder, Shape(1, 1));
+        Assert.True(MachineChemFinisher.CanOutput(machine, input));
+        Assert.False(product.CanPress(machine, input, tray));
+        MissingIngredients.Items(tray).Clear();
+        Assert.True(product.CanPress(machine, input, tray));
+        var slot = typeof(GameSlotInventory).GetField("currentItem", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        slot.SetValue(input, null);
+        Assert.False(product.CanPress(machine, input, tray));
+        slot.SetValue(input, mix);
+        Assert.True(product.CanPress(machine, input, tray));
     }
 
     private static void CheckFailedPress()

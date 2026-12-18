@@ -83,37 +83,36 @@ public class ChemPrintQueueTests
     }
 
     [Fact]
-    public void ClosingCancelsAndReopeningDoesNotResumeWithoutAnotherClick()
+    public void OnlyActualBatchChangesRefreshProgressAndTheLastPressClearsIt()
     {
         double now = 0;
-        int prints = 0;
-        var queue = new ChemPrintQueue(() => now, () => { prints++; return true; });
-        queue.Enqueue(5);
+        var queue = new ChemPrintQueue(() => now, () => true);
+        var changes = new List<(long, long)?>();
+        queue.ProgressChanged += q => changes.Add(q.State == ChemPrintQueue.PrintState.Printing
+            ? (q.Completed, q.Total) : null);
+        queue.Enqueue(0);
+        queue.Enqueue(2);
+        queue.Tick();
+        for (int i = 0; i < 100; i++) Assert.False(queue.Tick());
+        now = 1;
         queue.Tick();
         queue.Cancel();
-        now = 100;
-        Assert.Equal(ChemPrintQueue.PrintState.Ready, queue.State);
         Assert.False(queue.Tick());
-        Assert.Equal(1, prints);
-        now = 200; // More updates after reopening still cannot print the cancelled work.
-        Assert.False(queue.Tick());
-        Assert.Equal(1, prints);
-        queue.Enqueue(1);
-        Assert.True(queue.Tick());
-        Assert.Equal(2, prints);
-        Assert.False(queue.Tick());
+        Assert.Equal(new (long, long)?[] { (0, 2), (1, 2), null }, changes);
     }
 
-    [Fact]
-    public void CancelDropsActiveWork()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InterruptedPressClearsProgressImmediately(bool throws)
     {
-        var queue = new ChemPrintQueue(() => 0, () => throw new Exception("Cancelled work must not run"));
-        queue.Enqueue(20);
-        queue.Cancel(); // Recipe change, feature disable, or destruction.
-        Assert.False(queue.Tick());
-        Assert.Equal(ChemPrintQueue.PrintState.Ready, queue.State);
-        Assert.Equal(0, queue.Total);
-        Assert.Equal(0, queue.Completed);
+        var queue = new ChemPrintQueue(() => 0, () => throws ? throw new InvalidOperationException() : false);
+        int clears = 0;
+        queue.ProgressChanged += q => { if (q.State == ChemPrintQueue.PrintState.Ready) clears++; };
+        queue.Enqueue(5);
+        if (throws) Assert.Throws<InvalidOperationException>(() => queue.Tick());
+        else Assert.True(queue.Tick());
+        Assert.Equal(1, clears);
     }
 
     [Fact]

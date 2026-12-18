@@ -1,4 +1,6 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using HarmonyLib;
 
 namespace Tuck.Mod.Tests;
 
@@ -76,6 +78,95 @@ public class ChemFinisherSettingsTests : IDisposable
         Set(true);
         Assert.False(ChemFinisherBatch.IsEnabled);
         ChemFinisherBatch.Postfix(null!);
+    }
+
+    [Fact]
+    public void FinisherControlsLeaveTheGamesPeriodicStatusAndTranslationsAlone()
+    {
+        using var module = DseCecil.ModuleDefinition.ReadModule(typeof(ChemFinisherControls).Assembly.Location);
+        var controls = module.GetType(typeof(ChemFinisherControls).FullName);
+        var references = controls.NestedTypes.Append(controls).SelectMany(t => t.Methods)
+            .SelectMany(m => m.Body.Instructions).Select(i => i.Operand).OfType<DseCecil.MemberReference>().ToList();
+        Assert.DoesNotContain(references, r => r.Name == nameof(GameItem.onOneSecondItemFunc));
+        Assert.DoesNotContain(references, r => r.DeclaringType?.Name == nameof(LocHelper));
+        Assert.DoesNotContain(AccessTools.Method(typeof(ChemFinisherControls), "Install").GetParameters(),
+            p => p.ParameterType == typeof(MachineryText));
+    }
+
+    [Fact]
+    public void OnlyTheConfirmationButtonCancelsBatchesBeforeTheFade()
+    {
+        var patches = AccessTools.GetDeclaredMethods(typeof(ChemFinisherBatch))
+            .Where(m => m.GetCustomAttribute<HarmonyPatch>()?.info.declaringType == typeof(EndOfDayUIManager));
+        var confirmation = Assert.Single(patches);
+        Assert.True(confirmation.IsDefined(typeof(HarmonyPrefix)));
+        Assert.Equal(nameof(EndOfDayUIManager.OnEndDayButtonClick), confirmation.GetCustomAttribute<HarmonyPatch>()!.info.methodName);
+        Assert.Equal(nameof(ChemFinisherBatch.CancelBeforeSleep), confirmation.Name);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SleepConfirmationDiscardsEveryPendingBatchOnlyWhileEnabled(bool enabled)
+    {
+        Set(enabled);
+        ChemFinisherBatch.Register(_options);
+        double now = 0;
+        int products = 0;
+        var queues = Enumerable.Range(0, 2).Select(_ =>
+            new ChemPrintQueue(() => now, () => { products++; return true; })).ToArray();
+        var controls = (List<ChemFinisherControls>)AccessTools.Field(typeof(ChemFinisherBatch), "Controls").GetValue(null)!;
+        int first = controls.Count;
+        try
+        {
+            foreach (var queue in queues)
+            {
+                controls.Add(ControlsFor(queue));
+                queue.Enqueue(20);
+                Assert.True(queue.Tick());
+            }
+            ChemFinisherBatch.CancelBeforeSleep();
+            now = 0.1; // During the fade.
+            Assert.All(queues, q => Assert.Equal(!enabled, q.Tick()));
+            now = 360; // Waking cannot revive cancelled work.
+            Assert.All(queues, q => Assert.Equal(!enabled, q.Tick()));
+            Assert.Equal(enabled ? 2 : 6, products);
+            if (!enabled) return;
+            queues[0].Enqueue(1);
+            Assert.True(queues[0].Tick());
+            Assert.Equal(3, products);
+            Assert.Equal(1, queues[0].Total);
+        }
+        finally { controls.RemoveRange(first, controls.Count - first); }
+    }
+
+    [Fact]
+    public void ClosingAndReopeningTheWindowDiscardsWorkAndClearsProgressOnce()
+    {
+        double now = 0;
+        int prints = 0;
+        var queue = new ChemPrintQueue(() => now, () => { prints++; return true; });
+        var controls = ControlsFor(queue);
+        var changes = new List<ChemPrintQueue.PrintState>();
+        queue.ProgressChanged += q => changes.Add(q.State);
+        queue.Enqueue(5);
+        queue.Tick();
+        AccessTools.Method(typeof(ChemFinisherControls), "OnDisable").Invoke(controls, null);
+        controls.Cancel();
+        Assert.Equal([ChemPrintQueue.PrintState.Printing, ChemPrintQueue.PrintState.Printing,
+            ChemPrintQueue.PrintState.Ready], changes);
+        Assert.Equal((0L, 0L), (queue.Completed, queue.Total));
+        AccessTools.Method(typeof(ChemFinisherControls), "OnEnable").Invoke(controls, null);
+        now = 1;
+        Assert.False(queue.Tick());
+        Assert.Equal(1, prints);
+    }
+
+    private static ChemFinisherControls ControlsFor(ChemPrintQueue queue)
+    {
+        var controls = (ChemFinisherControls)RuntimeHelpers.GetUninitializedObject(typeof(ChemFinisherControls));
+        AccessTools.Field(typeof(ChemFinisherControls), "_queue").SetValue(controls, queue);
+        return controls;
     }
 
     private void Set(bool value) => WithoutSaving(() => _entry.Set(value));

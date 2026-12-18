@@ -46,6 +46,14 @@ internal static class ChemFinisherBatch
 
     internal static void Forget(ChemFinisherControls controls) => Controls.Remove(controls);
 
+    // EndNight runs after the fade. Discard pending work as soon as sleep is confirmed.
+    [HarmonyPrefix, HarmonyPatch(typeof(EndOfDayUIManager), nameof(EndOfDayUIManager.OnEndDayButtonClick))]
+    internal static void CancelBeforeSleep()
+    {
+        if (!IsEnabled) return;
+        foreach (var controls in Controls) controls.Cancel();
+    }
+
     [HarmonyPostfix, HarmonyPatch(typeof(MachineChemFinisher), nameof(MachineChemFinisher.ChemFinisher))]
     internal static void Postfix(GameItem __result)
     {
@@ -62,10 +70,9 @@ internal static class ChemFinisherBatch
         foreach (var panel in panels.Panels)
         {
             if (panel.role != "control" || panel.content is not MachineryStack stack
-                || stack.elements.Count != 4 || stack.elements[2] is not MachineryText status
-                || stack.elements[3] is not MachineryButton original
+                || stack.elements.Count != 4 || stack.elements[3] is not MachineryButton original
                 || original.isHidden) continue;
-            Controls.Add(ChemFinisherControls.Install(machine, input, output, stack, original, status, _options!));
+            Controls.Add(ChemFinisherControls.Install(machine, input, output, stack, original, _options!));
             break;
         }
     }

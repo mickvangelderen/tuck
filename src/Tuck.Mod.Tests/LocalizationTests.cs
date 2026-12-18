@@ -53,6 +53,11 @@ public class LocalizationTests
 
             var english = ReadEnglish();
             translations = english;
+            var progress = new List<string>();
+            var queue = new ChemPrintQueue(() => 0, () => true);
+            queue.ProgressChanged += q => progress.Add(ChemFinisherControls.ProgressText(options, q));
+            queue.Enqueue(20);
+            Assert.Equal("Printing 0/20", Assert.Single(progress));
             var labels = config.Entries.ToDictionary(entry => entry.Key, entry => entry.Label());
             var tooltips = config.Entries.Where(entry => entry.Tooltip != null)
                 .ToDictionary(entry => entry.Key, entry => entry.Tooltip());
@@ -70,15 +75,19 @@ public class LocalizationTests
             // Switch the supplied language after registration, including argument order and units.
             translations = english.ToDictionary(pair => pair.Key, pair => "translated: " + pair.Value);
             translations["x_seconds"] = "seconds: {0:0.0}";
-            translations["printing_x_of_y"] = "{1} total; {0} done";
+            translations["printing_x_of_y"] = "Gesamt {1}, fertig {0}";
             translations["text_with_key_hint"] = "{1}: {0}";
             CheckLabels("translated: ");
             Assert.Equal($"seconds: {0.4f:0.0}", duration.valueText(4));
             Assert.Equal("translated: Disabled", occupancy.valueText(20));
             Assert.Equal(new[] { "translated: Container first", "translated: Relaxed A*", "translated: Anytime", "translated: Baseline" }, solverRow.options());
             Assert.Equal(new[] { "translated: Disabled", "translated: On Inspection", "translated: Always" }, stolenRow.options());
-            Assert.Equal("20 total; 3 done", options.Text("printing_x_of_y", 3, 20));
             Assert.Equal("(G): dialogue", options.Text("text_with_key_hint", "dialogue", "(G)"));
+            queue.Tick();
+            queue.Enqueue(5);
+            Assert.False(queue.Tick());
+            queue.Cancel();
+            Assert.Equal(["Printing 0/20", "Gesamt 20, fertig 1", "Gesamt 25, fertig 1", ""], progress);
 
             void CheckLabels(string prefix = "")
             {
@@ -106,7 +115,6 @@ public class LocalizationTests
     public void EnglishTemplatesPreserveProgressDialogueAndUnits()
     {
         var english = ReadEnglish();
-        Assert.Equal("Printing 3/20", string.Format(english["printing_x_of_y"], 3, 20));
         Assert.Equal("50 credits", string.Format(english["x_credits"], 50, " credits"));
         foreach (string key in new[]
         {
