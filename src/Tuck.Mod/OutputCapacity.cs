@@ -16,12 +16,11 @@ internal static class OutputCapacity
         string role = item.identifier switch {
             "plant_dna_manipulator" => "eject", "evaporator" => "distillate", "moisture_farm" => "container", _ => "output"
         };
-        var panel = row.GetPanel(role);
-        if (panel == null) return false;
         bool liquid = item.identifier is "evaporator" or "moisture_farm";
         try
         {
-            panel.CollectStorage(Storage);
+            row.GetPanel(role)?.CollectStorage(Storage);
+            if (item.identifier == AmmoPressHelper.IDENTIFIER) row.GetPanel("clean_output")?.CollectStorage(Storage);
             foreach (var storage in Storage)
             {
                 if (liquid)

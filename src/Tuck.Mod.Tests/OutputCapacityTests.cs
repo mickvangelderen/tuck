@@ -91,6 +91,38 @@ public class OutputCapacityTests
         Assert.False(OutputCapacity.Applies(machine, 0));
     }
 
+    [Fact]
+    public void EitherPressOutputCanTriggerOneWarningWithoutCombiningOccupancy()
+    {
+        var rounds = Grid(6, 4);
+        var cleaned = Grid(8, 3);
+        var press = Machine("ammo_press", ("output", rounds), ("clean_output", cleaned));
+        Warning Warnings() => Applicable(press, StolenWarningMode.Disabled, false, false, false, 100, spillEnabled: true);
+
+        Fill(rounds, 12);
+        Fill(cleaned, 12);
+        Assert.Equal(Warning.None, Warnings());
+        Assert.True(OutputCapacity.Applies(press, 50));
+        Assert.False(OutputCapacity.Applies(press, 55));
+        Fill(rounds, 24);
+        Assert.Equal(Warning.Spill, Warnings());
+        Fill(cleaned, 24);
+        Assert.Equal(Warning.Spill, Warnings());
+        Fill(rounds, 0);
+        Assert.Equal(Warning.Spill, Warnings());
+        Fill(cleaned, 23);
+        Assert.Equal(Warning.None, Warnings());
+    }
+
+    private static void Fill(GameGridInventory grid, int count)
+    {
+        int width = grid.inventoryShape.width;
+        var items = MissingIngredients.Items(grid);
+        items.Clear();
+        for (int i = 0; i < count; i++)
+            items.Add(new Item("product") { modifiedShape = new GridShapeBuilder(1, 1).SetDataFill(1).SetPosition(i % width, i / width) });
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(5)]
