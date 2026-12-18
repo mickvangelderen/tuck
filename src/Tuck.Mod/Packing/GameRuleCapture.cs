@@ -37,6 +37,7 @@ internal static class GameRuleCapture
 
     internal static string? ItemUnsupported(GameItem item)
     {
+        if (HiddenStashHelper.IsStash(item)) return "The Dumping Ground stash cannot move.";
         if (item.parentItemStateModifierForItemFunc != null || item.parentItemShapeModifierForItemFunc != null && !GunAttachments.Supports(item.identifier))
             return "Parent modifier is not represented.";
         return null;

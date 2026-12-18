@@ -139,6 +139,8 @@ internal static class PackCapture
             if (node is GameItem item)
             {
                 if (itemSet.Add(item)) graph.Items.Add(item);
+                // The fixed stash occupies ground cells, but none of its storage travels home.
+                if (HiddenStashHelper.IsStash(item)) continue;
                 owner = item;
             }
             // Slot.children also includes borrowed UI; the physical contents are childItems.

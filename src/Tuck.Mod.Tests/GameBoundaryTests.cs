@@ -6,7 +6,7 @@ using Tuck.Mod.Packing;
 namespace Tuck.Mod.Tests;
 
 // Use the actual game assembly. Reflection is confined to test fixture setup to bypass Unity rendering constructors.
-public class GameBoundaryTests
+public partial class GameBoundaryTests
 {
     private sealed class FixtureItem : GameItem
     {
