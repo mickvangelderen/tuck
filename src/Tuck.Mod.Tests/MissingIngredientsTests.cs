@@ -247,7 +247,28 @@ public class MissingIngredientsTests
         }
     }
 
+    [Fact]
+    public void DeconstructorCanProcessBothOwnedRuinsAndStrippedHulls()
+    {
+        var bay = Grid();
+        var machine = Machine("deconstructor", Slot(), Grid(), bay, Grid());
+        Assert.True(MissingIngredients.Applies(machine));
+        var hull = new Item("ruined_machine");
+        hull.EnableTag(RuinedMachineHelper.RUINED_MACHINE_V2_TAG);
+        Items(bay).Add(hull);
+        Assert.True(MissingIngredients.Applies(machine));
+        hull.EnableTag("IS_OWNED_TAG");
+        Assert.True(RuinedMachineHelper.HasPartsLeft(hull));
+        Assert.False(MissingIngredients.Applies(machine));
+        hull.EnableTag(RuinedMachineHelper.RUINED_MACHINE_POPULATED_TAG);
+        Assert.False(RuinedMachineHelper.HasPartsLeft(hull));
+        Assert.False(MissingIngredients.Applies(machine));
+        Items(bay).Clear();
+        Assert.True(MissingIngredients.Applies(machine));
+    }
+
     [Theory]
+    [InlineData("deconstructor")]
     [InlineData("recycler")]
     [InlineData("hydroponic")]
     [InlineData("printer")]

@@ -11,7 +11,8 @@ internal static class MissingIngredients
 
     internal static bool Supports(GameItem item) => item.identifier is
         "hydroponic" or "printer" or "furnace" or "plant_dna_manipulator" or "desequencer" or
-        "moisture_farm" or "water_purifier" or "evaporator" or "ras" or RecyclerHelper.IDENTIFIER;
+        "moisture_farm" or "water_purifier" or "evaporator" or "ras" or
+        RecyclerHelper.IDENTIFIER or DeconstructorHelper.IDENTIFIER;
 
     internal static bool Applies(GameItem item) => Evaluate(item, true, false) != Warning.None;
 
@@ -83,6 +84,11 @@ internal static class MissingIngredients
                 return false;
             case RecyclerHelper.IDENTIFIER:
                 return Inventory(item, 2) is { } recycling && !Items(recycling).Exists(i => RecyclerHelper.FindRecipe(i) != null);
+            case DeconstructorHelper.IDENTIFIER:
+                if (Inventory(item, 2) is not { } bay) return false;
+                foreach (var hull in Items(bay))
+                    if (DeconstructorHelper.MayEnterInput(hull, bay)) return false;
+                return true;
             case "furnace":
                 return Furnace(item);
             case "plant_dna_manipulator":
