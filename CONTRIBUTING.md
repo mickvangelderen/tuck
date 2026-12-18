@@ -105,16 +105,21 @@ locations under `artifacts/`, then pass the props file's absolute path as
 can also consume the selected `lib/` directly; Tuck accepts explicit
 `-p:GameAssembliesDir=... -p:GameUnityVersion=...` properties.
 
-## Projects
+## Solver tests
 
-The solution contains seven projects:
+`dotnet build src/Tuck.PackSolver` works without a game snapshot. To run
+`dotnet test src/Tuck.PackSolver.Tests`, select a snapshot with `fetch.ps1`
+as described above. The tests replay moves through that version's inventory
+methods without launching the game. They reconstruct items from recorded or
+synthetic state, so they can check known rules but cannot recover arbitrary
+callbacks from a recording.
+
+## Projects
 
 | Project | Responsibility |
 | --- | --- |
 | `Tuck.Mod` | Game capture, solver adapter, plan execution, controls and Debug recording. |
 | `Tuck.Mod.Tests` | Game-boundary and execution tests using explicit plans, plus Debug recording tests. No solver discovery or optimization assertions. |
 | `Tuck.PackSolver` | Detached packing contracts, derivation, replay and solver implementations. |
-| `Tuck.PackSolver.Tests` | All solver correctness, search, policy and replay tests, including scenarios imported from recordings. |
+| `Tuck.PackSolver.Tests` | Solver correctness, search and policy tests. Plans from synthetic and recorded scenarios replay against the selected game assemblies. |
 | `Tuck.PackSolver.Benchmarks` | Solver performance and differential workloads. |
-| `Tuck.ProbablyStolenTestModel` | Independent, headless game inventory model for test fixtures. No solver or mod dependency. |
-| `Tuck.ProbablyStolenTestModel.Tests` | Model behavior and optional parity checks against fetched game assemblies. |

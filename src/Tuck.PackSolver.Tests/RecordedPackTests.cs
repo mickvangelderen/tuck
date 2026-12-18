@@ -35,9 +35,9 @@ public class RecordedPackTests
     public void ExpectedValueHasALegalWitness(string caseName)
     {
         var test = RecordedPackCases.All[caseName];
-        var model = new ModelPackReplay(test.State);
-        model.Execute(new(test.State.StateId, test.Witness));
-        Assert.Equal(test.MinimumReturnedValue, model.ReturnedValue);
+        var game = new GamePackReplay(test.State);
+        game.Execute(new(test.State.StateId, test.Witness));
+        Assert.Equal(test.MinimumReturnedValue, game.ReturnedValue);
     }
 
 }

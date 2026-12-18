@@ -22,10 +22,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Tuck.PackSolver\Tuck.PackSolver.csproj" />
-    <ProjectReference Include="..\Tuck.ProbablyStolenTestModel\Tuck.ProbablyStolenTestModel.csproj" />
+    <Reference Include="Assembly-CSharp" HintPath="$(GameAssembliesDir)\Assembly-CSharp.dll" />
+    <Reference Include="UnityEngine.CoreModule" HintPath="$(GameAssembliesDir)\UnityEngine.CoreModule.dll" />
   </ItemGroup>
 
-  <!-- Compile the production boundary against the headless game implementation. -->
   <ItemGroup>
     <Compile Include="..\Tuck.Mod\Packing\PackCapture.cs" Link="Integration\PackCapture.cs" />
     <Compile Include="..\Tuck.Mod\Packing\GameRuleCapture.cs" Link="Integration\GameRuleCapture.cs" />
@@ -35,4 +35,8 @@
     <Compile Include="..\Tuck.Mod\DebugRecording\GameObservations.cs" Link="Integration\GameObservations.cs" />
   </ItemGroup>
 
+  <Target Name="ValidateGameReferences" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(GameAssembliesDir)\Assembly-CSharp.dll') Or !Exists('$(GameAssembliesDir)\UnityEngine.CoreModule.dll')"
+           Text="Solver replay tests need game assemblies. Select a snapshot with fetch.ps1 (see CONTRIBUTING.md)." />
+  </Target>
 </Project>

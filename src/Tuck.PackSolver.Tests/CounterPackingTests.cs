@@ -22,11 +22,11 @@ public class CounterPackingTests
         ], Inventories().Concat([Counter("front"), Counter("back-counter")]).ToArray());
 
         var result = SolverUnderTest.Solve(solverName, new(state));
-        var final = ModelPackReplay.Replay(state, result.Plan);
+        var final = GamePackReplay.Replay(state, result.Plan);
         Assert.Equal(0, result.InitialValue);
         Assert.Equal(700, result.FinalValue);
-        Assert.True(ModelPackReplay.IsReturned(final, "machine2"));
-        Assert.True(ModelPackReplay.IsReturned(final, "machine3"));
+        Assert.True(GamePackReplay.IsReturned(final, "machine2"));
+        Assert.True(GamePackReplay.IsReturned(final, "machine3"));
         Assert.Equal(stock.Location, final.Items.Single(i => i.Id == "stock").Location);
         Assert.Equal("back-counter", final.Items.Single(i => i.Id == "pinned").Location.InventoryId);
         Assert.DoesNotContain(result.Plan.Steps, step => step.Destination.InventoryId is "front" or "back-counter");
@@ -51,9 +51,9 @@ public class CounterPackingTests
         ]).ToArray());
 
         var result = SolverUnderTest.Solve(solverName, new(state));
-        var final = ModelPackReplay.Replay(state, result.Plan);
+        var final = GamePackReplay.Replay(state, result.Plan);
         Assert.Equal(951, result.FinalValue);
-        Assert.True(ModelPackReplay.IsReturned(final, "machine"));
+        Assert.True(GamePackReplay.IsReturned(final, "machine"));
         Assert.Equal("socket", final.Items.Single(i => i.Id == "installed").Location.InventoryId);
         Assert.Equal("bag-grid", final.Items.Single(i => i.Id == "loose-module").Location.InventoryId);
     }
@@ -64,6 +64,24 @@ public class CounterPackingTests
         var state = State([Item("held", "left", 5)], Inventories().Append(Counter("counter")).ToArray());
         Assert.Throws<InvalidOperationException>(() => PlanReplay.Replay(state,
             new(state.StateId, [Place("held", "counter")])));
+    }
+
+    [Theory]
+    [InlineData(HopperHelper.INTAKE_ID, HopperHelper.INTAKE_TAG)]
+    [InlineData(HopperHelper.OUTLET_ID, HopperHelper.OUTLET_TAG)]
+    public void HopperAdmissionCannotTurnAMerchantCounterIntoStorage(string identifier, string tag)
+    {
+        var state = State([Item("hopper", "left", 5, identifier: identifier, tags: [tag])],
+            Inventories().Append(Counter("counter")).ToArray());
+        var plan = new PackPlan(state.StateId, [Place("hopper", "counter")]);
+        var game = new GamePackReplay(state);
+        var hopper = game.Items["hopper"];
+        Assert.True(HopperHelper.MayBypassGridRules(hopper, game.Inventories["counter"]));
+        Assert.Throws<InvalidOperationException>(() => PlanReplay.Replay(state, plan));
+
+        Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => game.Execute(plan));
+        Assert.Same(game.Inventories["left"], hopper.parentInventory);
+        Assert.Empty(game.Inventories["counter"].childItems);
     }
 
     [Fact]

@@ -20,7 +20,13 @@ public class DerivedStateTests
                 var initial = new StateView(state);
                 Assert.Equal(9, initial.Effective("gun").Shape.Width); Assert.Equal(2, initial.Effective("gun").OriginX);
                 var moved = new Placement.Grid(8, 8, rotation, flip != 0);
-                var final = PlanReplay.Replay(state, new("test", [Place("gun", "ground", placement: moved)]));
+                var plan = new PackPlan("test", [Place("gun", "ground", placement: moved)]);
+                var final = PlanReplay.Replay(state, plan);
+                var game = new GamePackReplay(state);
+                game.Execute(plan);
+                Assert.Null(StateComparison.Difference(final, game.Snapshot()));
+                Assert.Equal(9, game.Items["gun"].modifiedShape.width);
+                Assert.Equal(2, game.Items["gun"].modifiedXOrigin);
                 Assert.Equal(new ItemLocation("ground", moved), final.Items.Single(i => i.Id == "gun").Location);
                 Assert.Equal(stock.Location, final.Items.Single(i => i.Id == "attachment").Location);
                 var derived = new StateView(final);

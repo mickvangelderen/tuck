@@ -1,6 +1,6 @@
 using Tuck.Mod.Packing;
 using Tuck.Mod.DebugRecording;
-using Tuck.ProbablyStolenTestModel;
+using static Tuck.PackSolver.Tests.GameFixtures;
 
 namespace Tuck.PackSolver.Tests;
 
@@ -12,11 +12,12 @@ public class MachineBayIntegrationTests
     [InlineData("machine_bay_ext", 11, 14)]
     public void CapturesAndRoundTripsBayAdmissionAndStorageTag(string identifier, int width, int height)
     {
-        var scene = new ModelScavengingScene();
-        var grid = new GameGridInventory(width, height);
-        var bay = new ModelItem(identifier, new GridShapeBuilder().SetData("1", 1), contents: grid);
+        var scene = new ScavengingScene();
+        var grid = Grid(width, height);
+        var bay = new FixtureItem(identifier, new GridShapeBuilder().SetData("1", 1));
+        Contents(bay, grid);
         bay.EnableTag("IS_OWNED_TAG");
-        ModelStorageRules.InitMachineBay(grid, bay);
+        MachineBay(grid, bay);
         Assert.True(scene.LeftPocket.UncheckedAccept(bay));
         var captured = PackCapture.Capture(scene.Ground, scene.Backpack, scene.LeftPocket, scene.RightPocket, () => true);
         var state = PackJson.Deserialize(PackJson.Serialize(captured.State, new())).State;
@@ -27,7 +28,7 @@ public class MachineBayIntegrationTests
 
     [Theory]
     [SolverData]
-    public void PacksRecordedMachinesUsingTheBayAndExecutesInGameModel(string solverName)
+    public void PacksRecordedMachinesUsingTheBayAndExecutesInGameInventories(string solverName)
     {
         // Failed recording 1caed7dd84e541d6aff84fed64c84d45 (04:51:36Z) and manually packed
         // 55b5de684e1842cfbd2cf5827453d679 (04:52:58Z), 2026-11-16. Snapshot IDs renumber;
@@ -47,16 +48,32 @@ public class MachineBayIntegrationTests
         fixture.AssertAllReturned();
     }
 
+    private sealed class ScavengingScene
+    {
+        internal GameGridInventory Ground { get; } = Grid(12, 9);
+        internal GameSlotInventory Backpack { get; } = Slot();
+        internal GameSlotInventory LeftPocket { get; } = Slot();
+        internal GameSlotInventory RightPocket { get; } = Slot();
+
+        internal ScavengingScene(bool allowsHazardousWaste = true)
+        {
+            ContainerHelper.AllowOnlyOwnedItems(LeftPocket);
+            ContainerHelper.AllowOnlyOwnedItems(RightPocket);
+            ContainerHelper.AllowOnlyTaggedItem(Backpack, "BACKPACK_TAG", ownedOnly: true);
+            GroundRules(Ground, allowsHazardousWaste);
+        }
+    }
+
     private sealed class RecordedMachines
     {
-        internal ModelScavengingScene Scene { get; } = new(allowsHazardousWaste: false);
-        private readonly GameGridInventory bay = new(6, 8);
-        private readonly Dictionary<string, ModelItem> items = new();
+        internal ScavengingScene Scene { get; } = new(allowsHazardousWaste: false);
+        private readonly GameGridInventory bay = Grid(6, 8);
+        private readonly Dictionary<string, GameItem> items = new();
 
         internal RecordedMachines()
         {
             var owner = Item("machine_bay", 300, 4, 4, bay);
-            ModelStorageRules.InitMachineBay(bay, owner);
+            MachineBay(bay, owner);
             Place(owner, Scene.LeftPocket);
             Place(Item("fridge", 100, 3, 3), Scene.Ground, 2, 0);
             Place(Item("furnace", 200, 3, 3), Scene.Ground, 4, 3);
@@ -82,15 +99,16 @@ public class MachineBayIntegrationTests
             {
                 Assert.Equal(1, item.unitCount);
                 var root = item;
-                while (root.parentInventory.GetParentItem() is ModelItem owner) root = owner;
+                while (root.parentInventory.GetParentItem() is GameItem owner) root = owner;
                 Assert.Contains(root.parentInventory, new GameInventory[] { Scene.LeftPocket, Scene.RightPocket, Scene.Backpack });
             });
         }
 
-        private ModelItem Item(string id, long value, int width, int height, GameInventory? contents = null)
+        private GameItem Item(string id, long value, int width, int height, GameInventory? contents = null)
         {
-            var item = new ModelItem(id, new GridShapeBuilder().SetData(new string('1', width * height), width), contents: contents)
+            var item = new FixtureItem(id, new GridShapeBuilder().SetData(new string('1', width * height), width))
             { unitValue = value };
+            if (contents != null) Contents(item, contents);
             item.EnableTag("IS_OWNED_TAG");
             if (id != "machine_bay") item.SetGameItemType("MACHINE");
             if (id != "powerblock") item.EnableTag("CONTAINER_TAG");
