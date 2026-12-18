@@ -210,7 +210,45 @@ public class MissingIngredientsTests
         Assert.True(MissingIngredients.Applies(machine));
     }
 
+    [Fact]
+    public void RecyclerOnlyNeedsOneUsableInputEvenWithAFullOutput()
+    {
+        // A real game lazily builds this cache by creating loose items through Unity factories.
+        var cache = AccessTools.Field(typeof(RecyclerHelper), "packedRecipes");
+        var previous = cache.GetValue(null);
+        var printed = AccessTools.Field(typeof(RecyclerHelper), "printedRecipes");
+        var previousPrinted = printed.GetValue(null);
+        try
+        {
+            printed.SetValue(null, new Dictionary<string, RecyclerHelper.Recipe>());
+            cache.SetValue(null, new Dictionary<string, RecyclerHelper.Recipe>
+            {
+                ["junk"] = RecyclerHelper.FindRecipe(new Item("junk"))
+            });
+            var input = Grid();
+            var output = Grid(new Item("scrap_metal") { modifiedShape = new GridShapeBuilder(4, 2).SetDataFill(1) });
+            var machine = Machine("recycler", Slot(), Grid(), input, output);
+            Assert.True(MissingIngredients.Applies(machine));
+            Items(input).Add(new Item("unknown"));
+            Assert.True(MissingIngredients.Applies(machine));
+            Items(input).Add(new Item("med_bottle_blue") { shape = new GridShapeBuilder(1, 2).SetDataFill(1) });
+            Assert.False(MissingIngredients.Applies(machine));
+            var pack = Packed("compacted_junk", 1);
+            Items(input)[1] = pack;
+            Assert.False(MissingIngredients.Applies(machine));
+            Assert.Equal(1, MaterialCompactorHelper.GetCount(pack));
+            Items(input).Remove(pack);
+            Assert.True(MissingIngredients.Applies(machine));
+        }
+        finally
+        {
+            cache.SetValue(null, previous);
+            printed.SetValue(null, previousPrinted);
+        }
+    }
+
     [Theory]
+    [InlineData("recycler")]
     [InlineData("hydroponic")]
     [InlineData("printer")]
     [InlineData("furnace")]
