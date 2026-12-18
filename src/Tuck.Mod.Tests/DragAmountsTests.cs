@@ -111,6 +111,94 @@ public class DragAmountsTests : IDisposable
         return group;
     }
 
+    private static GameItemElement DraggedItem(GridShape source)
+    {
+        var item = (GameItemElement)RuntimeHelpers.GetUninitializedObject(typeof(GameItemElement));
+        item.parentInventory = Grid();
+        item.modifiedShape = source;
+        ModReflect.Set(item, "tempShape", new GridShapeBuilder(source));
+        return item;
+    }
+
+    private static Vector2 Center(GridShape shape) => new(
+        (shape.minX + shape.globalWidth / 2f) * UISettings.current.gridSize,
+        -(shape.minY + shape.globalHeight / 2f) * UISettings.current.gridSize);
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void ItemJoiningATurnedGroupAfterScrollingMatchesNativeFormationPlacement(int turns)
+    {
+        var group = BandHandler();
+        ModReflect.Set(group, "formationTurns", turns);
+        var anchor = DraggedItem(new GridShapeBuilder(2, 1).SetDataFill(1).SetTransform(2, 1, false, 1));
+        var added = DraggedItem(new GridShapeBuilder().SetData([1, 1, 0, 0, 1, 1], 3).SetTransform(4, 3, true, 3));
+        added.parentInventory = anchor.parentInventory;
+
+        var scroll = new Vector2(0, 3 * UISettings.current.gridSize);
+        var (delta, orientation) = DragAmounts.JoiningGhost(added.modifiedShape,
+            Center(added.modifiedShape) + scroll, Center(anchor.modifiedShape) + scroll, turns);
+        var placedAnchor = (GridShape)ModReflect.Call(group, "FormationShape", anchor, 10, 10);
+        var placedItem = (GridShape)ModReflect.Call(group, "FormationShape", added, 10, 10);
+        Assert.Equal(Center(placedItem), Center(placedAnchor) + delta);
+        Assert.Equal(placedItem.orientation, orientation);
+        Assert.True(placedItem.flipped);
+        Assert.Equal(3, added.modifiedShape.orientation);
+    }
+
+    [Fact]
+    public void TurnedGroupFitsAtAnEdgeButNotOneCellFurtherOut()
+    {
+        var group = BandHandler();
+        ModReflect.Set(group, "formationTurns", 1);
+        var target = Grid();
+        ModReflect.Set(target, "inventoryShape", new GridShapeBuilder(8, 8).SetDataFill(0).SetDataOutside(1));
+        var anchor = DraggedItem(new GridShapeBuilder(1, 1).SetDataFill(1).SetPosition(1, 1));
+        var added = DraggedItem(new GridShapeBuilder(1, 2).SetDataFill(1).SetPosition(1, 3));
+        added.parentInventory = anchor.parentInventory;
+        var (delta, _) = DragAmounts.JoiningGhost(added.modifiedShape,
+            Center(added.modifiedShape), Center(anchor.modifiedShape), 1);
+        Assert.Equal(new Vector2(40, 0), delta);
+        GridShape Place(GameItemElement item, int x) => (GridShape)ModReflect.Call(group, "FormationShape", item, x, 4);
+        Assert.True(target.CheckShapePlacement(anchor, Place(anchor, 3), []));
+        Assert.True(target.CheckShapePlacement(added, Place(added, 3), []));
+        Assert.True(target.CheckShapePlacement(anchor, Place(anchor, 4), []));
+        Assert.False(target.CheckShapePlacement(added, Place(added, 4), []));
+    }
+
+    [Fact]
+    public void MovingOnThePromotionFrameDoesNotLeaveTheGroupBehindThePointer()
+    {
+        var handler = (ItemMouseDragHandler)RuntimeHelpers.GetUninitializedObject(typeof(ItemMouseDragHandler));
+        var item = DraggedItem(new GridShapeBuilder(2, 1).SetDataFill(1));
+        var group = BandHandler();
+        var offsets = ModReflect.Get<Dictionary<GameItemElement, Vector2>>(group, "dragOffsets");
+        offsets[item] = new Vector2(-32, 0); // StartGroupDrag runs before this frame's mouse movement.
+
+        new DragAmounts.SingleDrag(handler, item).SetGroupAnchor(group);
+
+        Assert.Equal(Vector2.zero, offsets[item]);
+    }
+
+    [Fact]
+    public void ResumingAndExpandingAgainKeepsTheLiveGroupTurn()
+    {
+        var handler = (ItemMouseDragHandler)RuntimeHelpers.GetUninitializedObject(typeof(ItemMouseDragHandler));
+        var item = DraggedItem(new GridShapeBuilder(3, 1).SetDataFill(1).SetTransform(2, 3, true, 3));
+        item.tempShape.SetOrientation(0);
+        var single = new DragAmounts.SingleDrag(handler, item);
+        Assert.Equal(1, single.Turns);
+
+        // The group turns once more. StartDrag resets tempShape but leaves the graphic alone.
+        item.tempShape.Set(item.modifiedShape);
+        single.RestoreOrientation(1);
+        Assert.Equal(1, item.tempShape.orientation);
+        Assert.True(item.tempShape.flipped);
+        Assert.Equal(2, new DragAmounts.SingleDrag(handler, item).Turns);
+    }
+
     [Fact]
     public void ResumingSingleDragOnlyWritesWritableGameMembers()
     {

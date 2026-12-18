@@ -167,7 +167,6 @@ internal static partial class DragAmounts
                         ?? new List<GameItemElement> { item };
         if (!originals.Contains(item)) return;
         var saved = new SingleDrag(single, item);
-        var center = item.GetCenteredPosition();
         _changingHandlers = true;
         try
         {
@@ -176,26 +175,21 @@ internal static partial class DragAmounts
             ModReflect.Call(single, "ClearMayHighlights");
             single.UpdateReset();
             OverlayHandler.current.HideTooltip();
-            // Native formation placement uses the source orientations. Restore the
-            // single item's temporary rotation only when returning to a single drag.
-            SetGhostOrientation(item, item.modifiedShape);
+            // StartGroupDrag resets the shape to its source orientation, but not the graphic.
+            if (saved.Turns != 0 || item.tempShape.flipped != item.modifiedShape.flipped)
+                item.UpdateRectTransform();
             FillSelection(group, originals);
             ModReflect.Call(group, "StartGroupDrag");
             if (selection == null)
             {
-                item.SetCenteredPosition(center.Item1, center.Item2);
-                Offsets(group)[item] = new Vector2(center.Item1, center.Item2) - MousePosition;
+                saved.SetGroupAnchor(group);
+                var pointer = MousePosition;
+                item.SetCenteredPosition(pointer.x, pointer.y);
             }
             _session = new Session(group) { Single = selection == null ? saved : null };
             _session.SetExpansion(CurrentExpansion);
         }
         finally { _changingHandlers = false; }
-    }
-
-    private static void SetGhostOrientation(GameItemElement item, GridShape shape)
-    {
-        if (item.tempShape.flipped != shape.flipped) item.GridFlipX();
-        while (item.tempShape.orientation != shape.orientation) item.GridRotCW();
     }
 
     // Snapshot identifiers and homes once; newly included items never broaden the kinds.
@@ -224,19 +218,25 @@ internal static partial class DragAmounts
         }
     }
 
+    internal static (Vector2 Delta, int Orientation) JoiningGhost(GridShape source, Vector2 home, Vector2 anchorHome, int turns)
+    {
+        // Both home positions move when the source scrolls. The anchor's offset has already turned.
+        var delta = home - anchorHome;
+        for (int i = 0; i < turns; i++) delta = Vector2.Perpendicular(delta);
+        return (delta, (source.orientation + turns) % 4);
+    }
+
     private sealed class Session
     {
         internal readonly ItemMultiSelectHandler Group;
         internal SingleDrag? Single;
         internal Expansion Mode;
         private readonly SelectionKinds _kinds;
-        private readonly Dictionary<GameItemElement, Vector2> _homePositions;
 
         internal Session(ItemMultiSelectHandler group)
         {
             Group = group;
             _kinds = new SelectionKinds(Items(group));
-            _homePositions = Items(group).ToDictionary(item => item, HomePosition);
         }
 
         internal void SetExpansion(Expansion mode)
@@ -251,21 +251,25 @@ internal static partial class DragAmounts
             var items = Items(Group);
             var homes = Homes(Group);
             var offsets = Offsets(Group);
+            int turns = ModReflect.Get<int>(Group, "formationTurns");
             foreach (var item in candidates)
             {
                 if (items.Contains(item)) continue;
                 var anchor = items.FirstOrDefault(i => _kinds.Originals.Contains(i) && homes[i] == item.parentInventory);
                 if (anchor == null) continue;
-                var offset = offsets[anchor] + HomePosition(item) - _homePositions[anchor];
+                var (delta, orientation) = JoiningGhost(item.modifiedShape, HomePosition(item), HomePosition(anchor), turns);
                 item.contentWindow?.Hide();
                 item.examineWindow?.Hide();
                 item.UpdateFakeReal(item.MaxNumRemove());
                 item.ToggleFakeBackground(true, UISettings.current.dragOpacity);
                 item.tempShape.Set(item.modifiedShape);
+                while (item.tempShape.orientation != orientation) item.GridRotCCW();
+                var (x, y) = anchor.GetCenteredPosition();
+                item.SetCenteredPosition(x + delta.x, y + delta.y);
                 item.fakeBackground.image.raycastTarget = false;
                 items.Add(item);
                 homes[item] = item.parentInventory;
-                offsets[item] = offset;
+                offsets[item] = offsets[anchor] + delta;
             }
             Mode = mode;
             if (items.Count == 0) Group.Cancel();
@@ -297,13 +301,14 @@ internal static partial class DragAmounts
         }
     }
 
-    private sealed class SingleDrag
+    internal sealed class SingleDrag
     {
         private readonly ItemMouseDragHandler _handler;
         private readonly GameItemElement _item;
         private readonly int _amount;
         private readonly KeyCode _key;
-        private readonly GridShape _shape;
+        private readonly bool _flipped;
+        internal readonly int Turns;
 
         internal SingleDrag(ItemMouseDragHandler handler, GameItemElement item)
         {
@@ -311,7 +316,25 @@ internal static partial class DragAmounts
             _item = item;
             _amount = ModReflect.Get<int>(handler, "currentRemove");
             _key = ModReflect.Get<KeyCode>(handler, "lastMouseClickedKey");
-            _shape = item.tempShape.Clone();
+            _flipped = item.tempShape.flipped;
+            Turns = (item.tempShape.orientation - item.modifiedShape.orientation + 4) % 4;
+        }
+
+        internal void SetGroupAnchor(ItemMultiSelectHandler group)
+        {
+            // StartGroupDrag measured the pointer against last frame's ghost. Single drags center on the pointer.
+            Offsets(group)[_item] = Vector2.zero;
+            // Releasing Alt before pressing Ctrl can briefly return us to a single drag.
+            for (int i = 0; i < Turns; i++) ModReflect.Call(group, "TurnFormation", false);
+        }
+
+        internal void RestoreOrientation(int groupOrientation)
+        {
+            // StartDrag resets tempShape but keeps the live ghost's rotation. Don't turn it twice.
+            _item.tempShape.SetOrientation(groupOrientation);
+            if (!_item.parentInventory.SupportsGroupPlacement)
+                for (int i = 0; i < Turns; i++) _item.GridRotCCW();
+            if (_item.tempShape.flipped != _flipped) _item.GridFlipX();
         }
 
         internal void Resume(ItemMultiSelectHandler group)
@@ -329,11 +352,12 @@ internal static partial class DragAmounts
             try
             {
                 var center = _item.GetCenteredPosition();
+                int orientation = _item.tempShape.orientation;
                 ModReflect.Set(_handler, "currentItem", _item);
                 ModReflect.Set(_handler, "lastMouseClickedKey", _key);
                 ModReflect.Call(_handler, "StartDrag");
                 _item.fakeBackground.image.raycastTarget = true;
-                SetGhostOrientation(_item, _shape);
+                RestoreOrientation(orientation);
                 _item.SetCenteredPosition(center.Item1, center.Item2);
                 int amount = System.Math.Min(_amount, _item.MaxNumRemove());
                 ModReflect.Set(_handler, "currentRemove", amount);
