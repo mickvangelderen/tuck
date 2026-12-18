@@ -268,6 +268,91 @@ public class MissingIngredientsTests
     }
 
     [Theory]
+    [InlineData(22, "small_pistol_ammo", 2)]
+    [InlineData(25, "grenade_ammo", 4)]
+    public void PressChecksCaliberPrimerAndSplitPowderWithoutSpendingComponents(int caliber, string ammo, int required)
+    {
+        var directory = Raw<ReloadDirectory>();
+        AccessTools.Property(typeof(Directory<GameItem>), nameof(directory.factoryDictionary)).SetValue(directory,
+            new Dictionary<string, Func<GameItem>> { [ammo] = () => throw new InvalidOperationException("Do not make ammo.") });
+        var directories = AccessTools.Field(typeof(DirectoryMaster), "singletonInstance");
+        var previous = directories.GetValue(null);
+        try
+        {
+            DirectoryMaster.Reset();
+            DirectoryMaster.AddDirectory(directory);
+            var projectile = Owned("projectile_" + caliber);
+            var casing = Owned("casing_" + caliber);
+            if (caliber == 25)
+            {
+                AmmoPressHelper.InitSingleComponent(projectile, "projectile", 31, caliber);
+                projectile.EnableTag(AmmoPressHelper.PROJECTILE_NO_PRIMER_TAG);
+                projectile.Set(AmmoPressHelper.PROJECTILE_POWDER_USES_INT, required);
+                projectile.Set(AmmoPressHelper.PROJECTILE_AMMO_ID_STRING, ammo);
+                AmmoPressHelper.InitSingleComponent(casing, "casing", 13, caliber);
+            }
+            else
+            {
+                AmmoPressHelper.InitProjectile(projectile, 40, caliber, ammo, 20, required);
+                AmmoPressHelper.InitComponent(casing, "casing", 80, caliber);
+            }
+            var first = Owned("gun_powder");
+            var second = Owned("gun_powder");
+            AmmoPressHelper.InitComponent(first, "powder", 90, uses: required - 1);
+            AmmoPressHelper.InitComponent(second, "powder", 90, uses: 1);
+            var powder = Grid(first);
+            var primers = Grid();
+            var press = Machine("ammo_press", Slot(), Grid(projectile), powder, Grid(casing), primers, Grid(), Grid(), Grid());
+            Assert.True(MissingIngredients.Applies(press));
+            Items(powder).Add(second);
+            if (caliber == 22)
+            {
+                Assert.True(MissingIngredients.Applies(press));
+                var primer = Owned("primer");
+                AmmoPressHelper.InitComponent(primer, "primer", 50);
+                Items(primers).Add(primer);
+            }
+            Assert.False(MissingIngredients.Applies(press));
+            Assert.Equal(required - 1, AmmoPressHelper.GetUsesLeft(first));
+            Assert.Equal(1, AmmoPressHelper.GetUsesLeft(second));
+            casing.Set(AmmoPressHelper.COMPONENT_CALIBER_INT, 10);
+            Assert.True(MissingIngredients.Applies(press));
+            casing.Set(AmmoPressHelper.COMPONENT_CALIBER_INT, caliber);
+            second.Set(UseCountHelper.CURRENT_USE_COUNT_INT, 0);
+            Assert.True(MissingIngredients.Applies(press));
+        }
+        finally { directories.SetValue(null, previous); }
+    }
+
+    [Fact]
+    public void PressNeedsNoOtherInputsWithACleanableCasingOrEitherJobRunning()
+    {
+        var cleaning = Grid();
+        var press = Machine("ammo_press", Slot(), Grid(), Grid(), Grid(), Grid(), Grid(), cleaning, Grid());
+        Assert.True(MissingIngredients.Applies(press));
+        var casing = Owned("used_casing_22");
+        AmmoPressHelper.InitUsedCasing(casing, 16, 22, "casing_22", 5, 1);
+        Items(cleaning).Add(casing);
+        Assert.False(MissingIngredients.Applies(press));
+        casing.Set(UseCountHelper.CURRENT_USE_COUNT_INT, 0);
+        Assert.True(MissingIngredients.Applies(press));
+        Items(cleaning).Clear();
+        press.Set(AmmoPressHelper.CLEAN_OUTPUT_ID_STRING, "casing_22");
+        Assert.False(MissingIngredients.Applies(press));
+        press.Set(AmmoPressHelper.CLEAN_OUTPUT_ID_STRING, "");
+        press.Set(MachineProgressHelper.MACHINE_STATE_TAG, MachineProgressHelper.STATE_WORKING);
+        Assert.False(MissingIngredients.Applies(press));
+    }
+
+    private static Item Owned(string id)
+    {
+        var item = new Item(id);
+        item.EnableTag("IS_OWNED_TAG");
+        return item;
+    }
+
+    [Theory]
+    [InlineData("ammo_press")]
     [InlineData("deconstructor")]
     [InlineData("recycler")]
     [InlineData("hydroponic")]

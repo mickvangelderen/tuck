@@ -12,7 +12,7 @@ internal static class MissingIngredients
     internal static bool Supports(GameItem item) => item.identifier is
         "hydroponic" or "printer" or "furnace" or "plant_dna_manipulator" or "desequencer" or
         "moisture_farm" or "water_purifier" or "evaporator" or "ras" or
-        RecyclerHelper.IDENTIFIER or DeconstructorHelper.IDENTIFIER;
+        RecyclerHelper.IDENTIFIER or DeconstructorHelper.IDENTIFIER or AmmoPressHelper.IDENTIFIER;
 
     internal static bool Applies(GameItem item) => Evaluate(item, true, false) != Warning.None;
 
@@ -89,6 +89,8 @@ internal static class MissingIngredients
                 foreach (var hull in Items(bay))
                     if (DeconstructorHelper.MayEnterInput(hull, bay)) return false;
                 return true;
+            case AmmoPressHelper.IDENTIFIER:
+                return PressInputsMissing(item);
             case "furnace":
                 return Furnace(item);
             case "plant_dna_manipulator":
@@ -111,6 +113,22 @@ internal static class MissingIngredients
 
     internal static List<GameItem> Items(GameInventory inventory) =>
         inventory is GameGridInventory grid ? (List<GameItem>)GridItems.GetValue(grid) : inventory.childItems;
+
+    private static bool PressInputsMissing(GameItem press)
+    {
+        if (AmmoPressHelper.IsWorking(press) || AmmoPressHelper.IsCleaning(press) ||
+            Inventory(press, MachineAmmoPress.CLEAN_INPUT_STORAGE_INDEX) is not { } cleaning) return false;
+        foreach (var casing in Items(cleaning))
+            if (AmmoPressHelper.MayEnterGrid(casing, AmmoPressHelper.KIND_USED_CASING) && AmmoPressHelper.GetUsesLeft(casing) > 0 &&
+                casing.ReadTagString(AmmoPressHelper.USED_CASING_CLEAN_ID_STRING).Length > 0) return false;
+
+        if (Inventory(press, MachineAmmoPress.PROJECTILE_STORAGE_INDEX) is not { } projectiles ||
+            Inventory(press, MachineAmmoPress.POWDER_STORAGE_INDEX) is not { } powder ||
+            Inventory(press, MachineAmmoPress.CASING_STORAGE_INDEX) is not { } casings ||
+            Inventory(press, MachineAmmoPress.PRIMER_STORAGE_INDEX) is not { } primers) return false;
+        return Items(projectiles).Count == 0 || Items(powder).Count == 0 || Items(casings).Count == 0 ||
+            !AmmoPressHelper.TryFindRound(projectiles, powder, casings, primers, out _);
+    }
 
     private static bool DnaInputsMissing(GameItem machine)
     {
