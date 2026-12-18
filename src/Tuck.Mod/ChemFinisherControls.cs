@@ -14,7 +14,7 @@ internal sealed class ChemFinisherControls : MonoBehaviour
     private ChemPrintQueue _queue = null!;
     private MachineryStack _batch = null!;
     private MachineryButton[] _buttons = null!;
-    private ChemPlacementProbe? _probe;
+    private ChemFinisherOutput? _product;
     private string? _recipe;
     private float _nextRefresh;
 
@@ -39,7 +39,6 @@ internal sealed class ChemFinisherControls : MonoBehaviour
             controls._buttons[i] = new MachineryButton(count.ToString(), () => controls.Enqueue(count), width: 22);
         }
         controls._batch = MachineryStack.Horizontal(controls._buttons);
-        original.Hide();
         stack.Add(controls._batch);
         controls.Refresh();
         return controls;
@@ -63,46 +62,40 @@ internal sealed class ChemFinisherControls : MonoBehaviour
     private string? SelectedRecipe() => _machine.IsTag(MachineChemFinisher.SELECTED_CHEM_ID_TAG)
         ? _machine.GetTagReadonly(MachineChemFinisher.SELECTED_CHEM_ID_TAG).GetString() : null;
 
-    private void Refresh()
+    private bool Refresh()
     {
         string? recipe = SelectedRecipe();
         if (recipe != _recipe)
         {
             _queue.Cancel();
             _recipe = recipe;
-            string? sprite = recipe == null ? null : ChemPlacementProbe.SpriteFor(recipe);
-            _probe = sprite == null ? null : new ChemPlacementProbe(recipe!,
-                GameItem.BuildShapeFromSprite("Items/items_medical", sprite));
+            _product = ChemFinisherOutput.Create(recipe);
         }
-        // Keep the manual vanilla action available for recipes from other mods that have no audited probe.
-        _original.SetHidden(recipe == null || _probe != null);
-        bool visible = _probe != null;
+        // Leave the game's button available when a recipe has no known output geometry.
+        bool visible = _product != null;
+        _original.SetHidden(recipe == null || visible);
         if (_batch.handler.gameObject.activeSelf != visible)
         {
             _batch.handler.gameObject.SetActive(visible);
             _stack.Validate();
             _machine.contentWindow.Validate();
         }
-        bool ready = _probe != null && CanOutput() && _probe.HasSpace(_output);
+        bool ready = CanUseButton && _product?.CanPress(_machine, _input, _output) == true;
         foreach (var button in _buttons) button.SetDisabled(!ready);
         ShowStatus();
+        return ready;
     }
 
-    private bool CanOutput() => ChemFinisherBatch.IsEnabled && enabled && !_original.isDisabled && _recipe == SelectedRecipe()
-        && MachineChemFinisher.CanOutput(_machine, _input);
+    private bool CanUseButton => ChemFinisherBatch.IsEnabled && enabled && !_original.isDisabled;
 
     private void Enqueue(int count)
     {
-        if (!ChemFinisherBatch.IsEnabled || !enabled) return;
-        // Recheck the selection and live inventory even if the UI's last refresh said it was ready.
-        Refresh();
-        if (_probe == null || !CanOutput() || !_probe.HasSpace(_output)) return;
+        if (!CanUseButton || !Refresh()) return;
         _queue.Enqueue(count);
         ShowStatus();
     }
 
-    private bool TryPrintOne() => _probe != null
-        && ChemFinisherBatch.TryPrintOne(_probe, _output, CanOutput, PrintOne);
+    private bool TryPrintOne() => CanUseButton && _product?.TryPress(_machine, _input, _output, _original) == true;
 
     private void AfterStatusTick(GameItem item, GameInventory inventory, SlotMarker slot)
     {
@@ -127,15 +120,6 @@ internal sealed class ChemFinisherControls : MonoBehaviour
 
         string text = LocHelper.GetLocalizedMechanic("mech_turbo_booster_status", value);
         if (_status.GetText() != text) _status.SetText(text);
-    }
-
-    private bool PrintOne()
-    {
-        var source = _input.childItem;
-        int before = WaterHelper.GetTotalVolume(source);
-        // Keep the original callback intact: it owns creation, chemistry, placement, grading and achievements.
-        // Select invokes it even though the original button is hidden behind the new quantity controls.
-        return _original.Select() && WaterHelper.GetTotalVolume(source) < before;
     }
 
     internal void Uninstall()
