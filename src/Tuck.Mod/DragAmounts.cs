@@ -212,9 +212,14 @@ internal static partial class DragAmounts
 
         internal IEnumerable<GameItem> MatchingItems(bool entireInventory = false)
         {
+            // Match the game's rectangle selection, including bags around nested inventories.
+            var containers = _kinds.Count > 1
+                ? _kinds.Keys.SelectMany(home => GraphUtils.FindParentsType<GameItem>(home, passthrough: _ => true)).ToHashSet()
+                : null;
             foreach (var pair in _kinds)
                 foreach (var item in pair.Key.childItems)
-                    if ((entireInventory || pair.Value.Contains(item.identifier)) && Eligible(item, pair.Key)) yield return item;
+                    if ((entireInventory || pair.Value.Contains(item.identifier))
+                        && containers?.Contains(item) != true && Eligible(item, pair.Key)) yield return item;
         }
     }
 

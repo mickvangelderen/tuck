@@ -284,6 +284,37 @@ public class DragAmountsTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void ExpandingAcrossBagsLeavesContainersOfSelectedItemsInPlace(bool nested)
+    {
+        var bottle = new Item("bottle");
+        var otherBottle = new Item("bottle");
+        var outsidePill = new Item("pill");
+        var bag = new Item("bag");
+        var spareBag = new Item("bag");
+        Grid(bottle, otherBottle, outsidePill, bag, spareBag);
+        var pill = new Item("pill");
+        var otherPill = new Item("pill");
+        var insideBottle = new Item("bottle");
+        var inside = Grid(pill, otherPill, insideBottle);
+        var parent = bag;
+        if (nested)
+        {
+            parent = new Item("bag");
+            ModReflect.Set(Grid(parent), "parent", bag);
+        }
+        ModReflect.Set(inside, "parent", parent);
+
+        var selection = new DragAmounts.SelectionKinds([bottle, pill]);
+        Assert.Equal([bottle, otherBottle, pill, otherPill], selection.MatchingItems());
+        Assert.Equal([bottle, otherBottle, outsidePill, spareBag, pill, otherPill, insideBottle],
+            selection.MatchingItems(entireInventory: true));
+        // Alt must also leave the container alone when it matches another selected bag.
+        Assert.Equal([spareBag, pill, otherPill], new DragAmounts.SelectionKinds([spareBag, pill]).MatchingItems());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void ExcludesPinnedLockedAndRetainedItems(bool entireInventory)
     {
         var original = new Item("bolt");
