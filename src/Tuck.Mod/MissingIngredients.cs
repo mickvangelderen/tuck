@@ -8,7 +8,6 @@ internal static class MissingIngredients
 {
     // childItems returns a fresh copy. Borrow the grid's list for this synchronous read-only pass.
     private static readonly FieldInfo GridItems = typeof(GameGridInventory).GetField("items", BindingFlags.Instance | BindingFlags.NonPublic)!;
-    private static readonly Dictionary<string, int> RequiredItems = new();
 
     internal static bool Supports(GameItem item) => item.identifier is
         "hydroponic" or "printer" or "furnace" or "plant_dna_manipulator" or "desequencer" or
@@ -68,8 +67,7 @@ internal static class MissingIngredients
             case "printer":
                 if (Working(item) || Slot(item, 3) is not { } chip || Inventory(item, 2) is not { } ingredients ||
                     Inventory(item, 1) is not { } modules) return false;
-                if (chip.childItem == null) return true;
-                if (!HasPrinterInputs(chip.childItem, Items(ingredients))) return true;
+                if (chip.childItem == null || !MachineProgressHelper.HasRequiredAdditionalItems(chip.childItem, Items(ingredients))) return true;
                 foreach (string tag in MachineProgressHelper.GetRequiredMachineTags(chip.childItem))
                 {
                     // Vanilla refreshes these two tags at night. Read the installed modules for an immediate preview.
@@ -131,30 +129,6 @@ internal static class MissingIngredients
             if (trait.locked) continue;
             if (precision != null ? trait.id != precision.id : (positive && trait.IsNegative) || (negative && !trait.IsNegative)) continue;
             if (PlantGeneticsHelper.GetTraitRank(seed, trait.id) > 0) return false;
-        }
-        return true;
-    }
-
-    // Match vanilla's duplicate-recipe aggregation and item (not stack-unit) counts without two new dictionaries.
-    private static bool HasPrinterInputs(GameItem recipe, List<GameItem> input)
-    {
-        if (!recipe.IsTag(MachineProgressHelper.USE_ADDITIONAL_ITEMS_TAG)) return true;
-        RequiredItems.Clear();
-        int count = recipe.IsTag("REQUIRED_ITEM_TYPE_COUNT_TAG") ? recipe.GetTagReadonly("REQUIRED_ITEM_TYPE_COUNT_TAG").GetInt() : int.MaxValue;
-        for (int i = 0; i < count; i++)
-        {
-            string idTag = "REQUIRED_ITEM_ID_" + i, countTag = "REQUIRED_ITEM_COUNT_" + i;
-            if (!recipe.IsTag(idTag) || !recipe.IsTag(countTag)) break;
-            string id = recipe.GetTagReadonly(idTag).GetString();
-            RequiredItems.TryGetValue(id, out int required);
-            RequiredItems[id] = required + recipe.GetTagReadonly(countTag).GetInt();
-        }
-        foreach (var requirement in RequiredItems)
-        {
-            int provided = 0;
-            foreach (var material in input)
-                if (material.identifier == requirement.Key) provided++;
-            if (provided == 0 || provided < requirement.Value) return false;
         }
         return true;
     }

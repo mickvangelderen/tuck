@@ -99,6 +99,31 @@ public class MissingIngredientsTests
     }
 
     [Fact]
+    public void PrimerChipCountsPackedScrapAndPowderUsesAcrossPacksWithoutSpendingThem()
+    {
+        var chip = new Item(ReloadDirectory.CHIP_PRIMER_ID);
+        chip.modifiedState.EnableTag(MachineProgressHelper.PROGRESS_ITEM_TAG);
+        MachineProgressHelper.SetDualAdditionalRequiredItem(chip, ("scrap_metal", 1), ("gun_powder", 30));
+        MachineProgressHelper.SetRequiredItemCountedInUses(chip, "gun_powder");
+        var first = Powder(10);
+        var second = Powder(19);
+        var input = Grid(first, second, new Item("scrap_metal"));
+        var machine = Machine("printer", Slot(), Grid(), input, Slot(chip), Grid());
+
+        Assert.True(MissingIngredients.Applies(machine));
+        second.Set(UseCountHelper.CURRENT_USE_COUNT_INT, 20);
+        Assert.False(MissingIngredients.Applies(machine));
+        Items(input).RemoveAt(2);
+        Assert.True(MissingIngredients.Applies(machine));
+        var scrap = Packed("compacted_scrap_metal", 2);
+        Items(input).Add(scrap);
+        Assert.False(MissingIngredients.Applies(machine));
+        Assert.Equal(2, MaterialCompactorHelper.GetCount(scrap));
+        Assert.Equal(10, first.ReadTagInt(UseCountHelper.CURRENT_USE_COUNT_INT));
+        Assert.Equal(20, second.ReadTagInt(UseCountHelper.CURRENT_USE_COUNT_INT));
+    }
+
+    [Fact]
     public void PrinterUsesInstalledModulesInsteadOfLastNightsCachedTags()
     {
         var chip = new Item("recipe");
@@ -345,6 +370,22 @@ public class MissingIngredientsTests
         machine.modifiedState.EnableTag(MachineryHelper.MACHINERY_TAG);
         machine.Set(MachineryHelper.IS_MACHINERY_POWERED, false);
         Assert.False(MissingIngredients.Applies(machine));
+    }
+
+    private static Item Packed(string id, int count)
+    {
+        var packed = new Item(id);
+        packed.modifiedState.EnableTag(MaterialCompactorHelper.COMPACTED_TAG);
+        packed.Set(MaterialCompactorHelper.COMPACTED_COUNT_INT, count);
+        return packed;
+    }
+
+    private static Item Powder(int uses)
+    {
+        var pack = new Item("gun_powder");
+        pack.modifiedState.EnableTag("USE_COUNT_ITEM_TAG");
+        pack.Set(UseCountHelper.CURRENT_USE_COUNT_INT, uses);
+        return pack;
     }
 
     private static Item Machine(string id, params GameInventory[] inventories)
