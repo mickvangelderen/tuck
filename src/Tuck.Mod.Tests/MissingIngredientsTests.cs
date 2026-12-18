@@ -76,6 +76,7 @@ public class MissingIngredientsTests
     public void PrinterCountsRecipeInputsAndDoesNotRequireThemAgainAfterStarting()
     {
         var chip = new Item("recipe");
+        chip.modifiedState.EnableTag(MachineProgressHelper.PROGRESS_ITEM_TAG);
         chip.modifiedState.EnableTag(MachineProgressHelper.USE_ADDITIONAL_ITEMS_TAG);
         chip.Set("REQUIRED_ITEM_TYPE_COUNT_TAG", 2);
         // Duplicate ingredient entries must be added together, as vanilla does.
@@ -102,7 +103,7 @@ public class MissingIngredientsTests
     public void PrimerChipCountsPackedScrapAndPowderUsesAcrossPacksWithoutSpendingThem()
     {
         var chip = new Item(ReloadDirectory.CHIP_PRIMER_ID);
-        chip.modifiedState.EnableTag(MachineProgressHelper.PROGRESS_ITEM_TAG);
+        chip.EnableTag(MachineProgressHelper.PROGRESS_ITEM_TAG);
         MachineProgressHelper.SetDualAdditionalRequiredItem(chip, ("scrap_metal", 1), ("gun_powder", 30));
         MachineProgressHelper.SetRequiredItemCountedInUses(chip, "gun_powder");
         var first = Powder(10);
@@ -124,9 +125,30 @@ public class MissingIngredientsTests
     }
 
     [Fact]
+    public void IdlePrinterNeedsAnActiveRecipeEvenWithTheProgrammableChipInserted()
+    {
+        var chip = new Item(ProgrammableChipHelper.IDENTIFIER);
+        chip.EnableTag(ProgrammableChipHelper.PROGRAMMABLE_CHIP_TAG);
+        chip.ModifyTag(ProgrammableChipHelper.MEMORY_STRING, tag => tag.Enable().SetString(ReloadDirectory.CHIP_PRIMER_ID));
+        var machine = Machine("printer", Slot(), Grid(), Grid(), Slot(chip));
+        Assert.True(MissingIngredients.Applies(machine));
+
+        chip.ModifyTag(ProgrammableChipHelper.ACTIVE_STRING, tag => tag.Enable().SetString(ReloadDirectory.CHIP_PRIMER_ID));
+        chip.ModifyTag(ProgrammableChipHelper.COPIED_TAGS_STRING, tag => tag.Enable().SetString(MachineProgressHelper.PROGRESS_ITEM_TAG));
+        chip.EnableTag(MachineProgressHelper.PROGRESS_ITEM_TAG);
+        Assert.False(MissingIngredients.Applies(machine));
+        Assert.True(ProgrammableChipHelper.Delete(chip, ReloadDirectory.CHIP_PRIMER_ID));
+        Assert.True(MissingIngredients.Applies(machine));
+
+        machine.Set(MachineProgressHelper.MACHINE_STATE_TAG, MachineProgressHelper.STATE_WORKING);
+        Assert.False(MissingIngredients.Applies(machine));
+    }
+
+    [Fact]
     public void PrinterUsesInstalledModulesInsteadOfLastNightsCachedTags()
     {
         var chip = new Item("recipe");
+        chip.modifiedState.EnableTag(MachineProgressHelper.PROGRESS_ITEM_TAG);
         chip.Set(MachineProgressHelper.PROGRESS_ITEM_REQUIRED_MACHINE_TAG, "Metal Printing Module");
         var modules = Grid();
         var machine = Machine("printer", Slot(), modules, Grid(), Slot(chip));

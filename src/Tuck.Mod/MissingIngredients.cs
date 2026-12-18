@@ -67,8 +67,9 @@ internal static class MissingIngredients
             case "printer":
                 if (Working(item) || Slot(item, 3) is not { } chip || Inventory(item, 2) is not { } ingredients ||
                     Inventory(item, 1) is not { } modules) return false;
-                if (chip.childItem == null || !MachineProgressHelper.HasRequiredAdditionalItems(chip.childItem, Items(ingredients))) return true;
-                foreach (string tag in MachineProgressHelper.GetRequiredMachineTags(chip.childItem))
+                if (chip.childItem is not { } recipe || !recipe.IsTag(MachineProgressHelper.PROGRESS_ITEM_TAG) ||
+                    !MachineProgressHelper.HasRequiredAdditionalItems(recipe, Items(ingredients))) return true;
+                foreach (string tag in MachineProgressHelper.GetRequiredMachineTags(recipe))
                 {
                     // Vanilla refreshes these two tags at night. Read the installed modules for an immediate preview.
                     bool present = tag switch
