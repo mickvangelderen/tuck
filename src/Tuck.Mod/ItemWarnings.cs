@@ -12,6 +12,7 @@ internal static class ItemWarnings
     internal enum Warning { None = 0, Stolen = 1, LowBattery = 2, MissingIngredients = 4, MissingWater = 8, Spill = 16, FilterDurability = 32 }
     internal static readonly Warning[] Kinds = { Warning.Stolen, Warning.LowBattery, Warning.MissingWater, Warning.MissingIngredients, Warning.Spill, Warning.FilterDurability };
     private static Options? _options;
+    internal static int OutputOccupiedPercent => (int)_options!.OutputOccupiedPercent.Value;
     private static string? _modId;
     private static WarningAnimation? _stolen;
     private static WarningAnimation? _battery;
@@ -247,7 +248,7 @@ internal static class ItemWarnings
             bool ingredients = _options.MissingIngredientsWarnings.Value;
             bool water = _options.MissingWaterWarnings.Value;
             bool spill = _options.SpillWarnings.Value;
-            int outputOccupiedPercent = (int)_options.OutputOccupiedPercent.Value;
+            int outputOccupiedPercent = OutputOccupiedPercent;
             bool filter = _options.FilterDurabilityWarnings.Value;
             if (stolen == StolenWarningMode.Disabled && !battery && !ingredients && !water && !spill && !filter)
             {

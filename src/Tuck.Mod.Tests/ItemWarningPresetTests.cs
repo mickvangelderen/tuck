@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using HarmonyLib;
 using static Tuck.Mod.ItemWarningPreset;
 
@@ -12,7 +13,11 @@ public class ItemWarningPresetTests
     public void PresetContainsWarningMachinesChargeStepsAndTheRequestedSuppliesOnce()
     {
         var contents = Contents().ToArray();
-        Assert.Equal(41, contents.Length);
+        Assert.Equal(46, contents.Length);
+        Assert.Single(contents, entry => entry.Id == ReloadDirectory.USED_CASING_22_ID);
+        Assert.Equal("ruined_machine_small", Assert.Single(contents, entry => entry.Sample == Sample.StrippedHull).Id);
+        Assert.Equal(new[] { Sample.Rounds, Sample.Cleaning }, contents.Where(e => e.Id == "ammo_press").Select(e => e.Sample));
+        Assert.Single(contents, entry => entry.Id == HopperHelper.OUTLET_ID);
         Assert.Equal(new[] { "hydroponic", "printer", "furnace", "plant_dna_manipulator", "desequencer", "moisture_farm",
             "water_purifier", "evaporator", "wine_rack", "ras", "recharger", "bottle_printer" }, MachineIds);
         foreach (var id in MachineIds)
@@ -37,6 +42,109 @@ public class ItemWarningPresetTests
         Assert.Single(contents, e => e.Id == "crypto_module_sec");
         Assert.Single(contents, e => e.Id == "blank_keycard");
         Assert.DoesNotContain(contents, e => e.Id is "blender" or "heating_plate" or "chem_finisher");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(5)]
+    [InlineData(50)]
+    [InlineData(95)]
+    [InlineData(100)]
+    public void OneOutletHopperCrossesTheSelectedThresholdOnEitherPreparedPress(int percent)
+    {
+        var previous = UISettings.current;
+        try
+        {
+            UISettings.current = Raw<UISettings>();
+            UISettings.current.gridSize = 16;
+            foreach (var sample in new[] { Sample.Rounds, Sample.Cleaning })
+            {
+                var powder = Grid(4, 4, "powder");
+                var rounds = Grid(6, 4);
+                var cleaned = Grid(8, 3);
+                rounds.mayInventoryAddItemFunc = cleaned.mayInventoryAddItemFunc = (_, _) => AmmoPressHelper.IsProducing;
+                var press = Press(Grid(1, 1), Grid(4, 4, "projectile"), powder, Grid(6, 4, "casing"), Grid(6, 4, "primer"), rounds, Grid(4, 4), cleaned);
+                ConfigurePress(press, sample, percent, Create);
+                if (sample == Sample.Rounds)
+                {
+                    Assert.Equal(new[] { 1, 1 }, powder.childItems.Select(AmmoPressHelper.GetUsesLeft));
+                    Assert.False(powder.childItems[0].modifiedShape.Intersects(powder.childItems[1].modifiedShape));
+                }
+                else Assert.Empty(powder.childItems);
+                var tray = sample == Sample.Rounds ? rounds : cleaned;
+                Assert.Empty(sample == Sample.Rounds ? cleaned.childItems : rounds.childItems);
+                Assert.Equal(Math.Clamp((24 * percent + 99) / 100 - 1, 0, 20), tray.childItems.Count);
+                Assert.False(OutputCapacity.GridAtThreshold(tray, percent));
+                var hopper = Create(HopperHelper.OUTLET_ID);
+                hopper.EnableTag(HopperHelper.OUTLET_TAG);
+                var slot = tray.TryInventorySlot(hopper, hopper.modifiedShape);
+                Assert.Equal(1, slot.TryAcceptOnce(1));
+                Assert.True(OutputCapacity.GridAtThreshold(tray, percent));
+                MissingIngredients.Items(tray).Remove(hopper);
+                Assert.False(OutputCapacity.GridAtThreshold(tray, percent));
+            }
+        }
+        finally { UISettings.current = previous; }
+    }
+
+    private static Item Create(string id)
+    {
+        var (width, height) = id switch
+        {
+            "gun_powder" => (2, 3), "primer" => (3, 2), "casing_box_22" => (4, 3), "small_pistol_ammo" => (1, 1), _ => (2, 2)
+        };
+        var item = new Item(id);
+        item.SetShape(new GridShapeBuilder(width, height).SetDataFill(1));
+        GeneralHelper.SetItemOwned(item);
+        switch (id)
+        {
+            case "gun_powder": AmmoPressHelper.InitComponent(item, "powder", 90, uses: 60); break;
+            case "projectile_22": AmmoPressHelper.InitProjectile(item, 40, 22, "small_pistol_ammo", 20, 2); break;
+            case "casing_box_22": AmmoPressHelper.InitComponent(item, "casing", 80, 22); break;
+            case "primer": AmmoPressHelper.InitComponent(item, "primer", 50, uses: 50); break;
+        }
+        return item;
+    }
+
+    private static Item Press(params GameInventory[] grids)
+    {
+        var row = Raw<MachineryPanelRow>();
+        var panels = grids.Select(grid =>
+        {
+            var panel = Raw<MachineryPanel>();
+            AccessTools.Property(typeof(MachineryPanel), nameof(panel.content)).SetValue(panel, grid);
+            return panel;
+        }).ToList();
+        AccessTools.Field(typeof(MachineryPanelRow), "panels").SetValue(row, panels);
+        var window = Raw<PixelWindow>();
+        AccessTools.Property(typeof(PixelWindow), nameof(window.childElement)).SetValue(window, row);
+        var press = new Item("ammo_press");
+        AccessTools.Property(typeof(GameItem), nameof(press.contentWindow)).SetValue(press, window);
+        return press;
+    }
+
+    private static Tray Grid(int width, int height, string? kind = null)
+    {
+        var grid = Raw<Tray>();
+        AccessTools.Property(typeof(TagSystem), nameof(grid.dict)).SetValue(grid, new Dictionary<string, TagState>());
+        AccessTools.Field(typeof(GameGridInventory), "items").SetValue(grid, new List<GameItem>());
+        AccessTools.Property(typeof(GameGridInventory), nameof(grid.inventoryShape)).SetValue(grid,
+            new GridShapeBuilder(width, height).SetDataOutside(1));
+        if (kind != null) grid.mayInventoryAddItemFunc = (item, _) => AmmoPressHelper.MayEnterGrid(item, kind);
+        return grid;
+    }
+
+    private static T Raw<T>() => (T)RuntimeHelpers.GetUninitializedObject(typeof(T));
+
+    private sealed class Tray() : GameGridInventory(1, 1)
+    {
+        public override void Validate() { }
+        public override bool UncheckedAccept(GameItem item)
+        {
+            item.parentInventory = this;
+            MissingIngredients.Items(this).Add(item);
+            return true;
+        }
     }
 
     [Fact]

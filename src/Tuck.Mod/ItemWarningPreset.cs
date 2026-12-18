@@ -18,7 +18,7 @@ internal static class ItemWarningPreset
         "hydroponic", "printer", "furnace", "plant_dna_manipulator", "desequencer", "moisture_farm",
         "water_purifier", "evaporator", "wine_rack", "ras", "recharger", "bottle_printer"
     };
-    internal enum Sample { Normal, Stolen, EmptyBottle, BaseWater, AdultFish, FertilizedRoe, WrittenDna }
+    internal enum Sample { Normal, Stolen, EmptyBottle, BaseWater, AdultFish, FertilizedRoe, WrittenDna, StrippedHull, Rounds, Cleaning }
     internal static readonly FishSpecies Fish = FishSpecies.Tilapia;
     private static readonly FieldInfo ModernRegistered = typeof(CustomUIDebugPanel).GetField("registered", BindingFlags.Static | BindingFlags.NonPublic)!;
     private static readonly GameObject?[] LegacyButtons = new GameObject?[3];
@@ -64,7 +64,10 @@ internal static class ItemWarningPreset
         // Add can rebuild an open panel, which calls RegisterFunctions again.
         _modernAdded = true;
         CustomUIDebugPanel.Add(CustomUIDebugPanel.CATEGORY_SPAWN, Options.FormatMenuLabel(_manifest!, ButtonName), Spawn, source: _source,
-            info: "Test machines, batteries 0-100, materials, bottles, a seed, blank/written DNA disks, a printing chip, fish, roe and access-card supplies. Overflow is temporary: move items into the store before leaving. Stolen warnings require an inspection.");
+            info: "Spawn Junker Kit first with room for both machines. Try packed junk in the Recycler and the stripped hull in the Deconstructor. " +
+                "Remove a powder pack from the loaded press or put the loose used casing in the other press. " +
+                "Move the outlet hopper into the top-left corner of either prepared output tray. " +
+                "Move overflow items to the store before leaving. Stolen warnings require an inspection.");
         const string customerInfo = "Arrives immediately if the shop is open and ready for a customer; otherwise queued next. Existing customers are never dismissed.";
         CustomUIDebugPanel.Add(CustomUIDebugPanel.CATEGORY_MARKETING_CUSTOMERS, Options.FormatMenuLabel(_manifest!, AppraisalButtonName), CallAppraisalCustomer,
             source: _source, info: customerInfo);
@@ -126,6 +129,11 @@ internal static class ItemWarningPreset
         yield return (Fish.roeIdentifier, null, Sample.FertilizedRoe);
         yield return ("crypto_module_sec", null, Sample.Normal);
         yield return ("blank_keycard", null, Sample.Normal);
+        yield return ("ruined_machine_small", null, Sample.StrippedHull);
+        yield return (AmmoPressHelper.IDENTIFIER, null, Sample.Rounds);
+        yield return (AmmoPressHelper.IDENTIFIER, null, Sample.Cleaning);
+        yield return (ReloadDirectory.USED_CASING_22_ID, null, Sample.Normal);
+        yield return (HopperHelper.OUTLET_ID, null, Sample.Normal);
     }
 
     private static void Spawn()
@@ -152,10 +160,61 @@ internal static class ItemWarningPreset
                 item.SetShape(new GridShapeBuilder(1, 1).SetDataFill(1));
                 StolenHelper.SetHeat(item, 100);
             }
+            if (entry.Sample == Sample.StrippedHull)
+            {
+                item.EnableTag(RuinedMachineHelper.RUINED_MACHINE_POPULATED_TAG);
+                item.name += " (stripped hull)";
+            }
+            if (entry.Sample is Sample.Rounds or Sample.Cleaning)
+                ConfigurePress(item, entry.Sample, ItemWarnings.OutputOccupiedPercent, id => DirectoryMaster.Item(id));
             ConfigureMachine(item);
             Place(item);
         }
         Log.Info("Spawned item warning test. Overflow is session-only; move wanted items to the store before leaving. Use Spawn security check (or queue) to test stolen warnings.");
+    }
+
+    internal static void ConfigurePress(GameItem press, Sample sample, int percent, Func<string, GameItem> create)
+    {
+        if (sample == Sample.Rounds)
+        {
+            AddInput(MachineAmmoPress.PROJECTILE_STORAGE_INDEX, create(ReloadDirectory.PROJECTILE_22_ID));
+            AddInput(MachineAmmoPress.CASING_STORAGE_INDEX, create(ReloadDirectory.CASING_22_ID));
+            AddInput(MachineAmmoPress.PRIMER_STORAGE_INDEX, create(ReloadDirectory.PRIMER_ID));
+            for (int i = 0; i < 2; i++)
+            {
+                var powder = create(ReloadDirectory.GUN_POWDER_ID);
+                UseCountHelper.SetCurrentUseCount(powder, 1);
+                AmmoPressHelper.RefreshComponentValue(powder);
+                AddInput(MachineAmmoPress.POWDER_STORAGE_INDEX, powder);
+            }
+        }
+
+        // Leave the top-left 2x2 for an outlet hopper, which the game lets players move into either output.
+        int index = sample == Sample.Rounds ? MachineAmmoPress.OUTPUT_STORAGE_INDEX : MachineAmmoPress.CLEAN_OUTPUT_STORAGE_INDEX;
+        var tray = (GameGridInventory)MachineHelper.GetBodyStorage(press, index);
+        int width = tray.inventoryShape.width, height = tray.inventoryShape.height;
+        int occupied = 0;
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            if (x < 2 && y < 2) continue;
+            if (OutputCapacity.AtThreshold(occupied + 1, width * height, percent)) return;
+            // Only seed the brand-new tray. Its normal rules reject manual placement of rounds.
+            var round = create("small_pistol_ammo");
+            var slot = new SlotMarker
+            {
+                item = round, inventory = tray, itemGridShape = new GridShapeBuilder(round.modifiedShape).SetPosition(x, y)
+            };
+            if (slot.AcceptUnchecked() != 1) throw new InvalidOperationException("Could not fill warning-test press output.");
+            occupied++;
+        }
+
+        void AddInput(int storage, GameItem item)
+        {
+            var input = (GameGridInventory)MachineHelper.GetBodyStorage(press, storage);
+            if (!TryPlace(input, input.inventoryShape.width, input.inventoryShape.height, item))
+                throw new InvalidOperationException("Could not load warning-test press input: " + item.identifier);
+        }
     }
 
     internal static void ConfigureMachine(GameItem item)
