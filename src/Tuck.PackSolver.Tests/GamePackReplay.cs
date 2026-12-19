@@ -138,6 +138,7 @@ internal sealed class GamePackReplay
             var source = initial.Inventories.Single(i => Inventories[i.Id] == item.parentInventory);
             var target = initial.Inventories.Single(i => Inventories[i.Id] == destination);
             Assert.True(IsPackingStorage(source) && IsPackingStorage(target), "Packing cannot reconfigure equipment.");
+            Assert.NotEqual(AdmissionKind.Toolbox, source.Admission.Kind);
             Assert.Null(initial.Definitions[item.identifier].Rules.UnsupportedTransfer);
             AssertSupportedTransfer(source);
             AssertSupportedTransfer(target);

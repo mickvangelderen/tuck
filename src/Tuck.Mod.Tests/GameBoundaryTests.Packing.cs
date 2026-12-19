@@ -47,6 +47,30 @@ public partial class GameBoundaryTests
     }
 
     [Fact]
+    [Trait("Category", "PackingPolicy")]
+    public void ExecutorRejectsUsingAToolboxSlotAsTemporaryStorageBeforeMovingAnything()
+    {
+        var box = new FixtureItem("toolbox");
+        var slot = Raw<GameSlotInventory>();
+        slot.identifier = "toolbox_slot_0";
+        Contents(box, slot);
+        var tool = new FixtureItem("screwdriver");
+        tool.SetGameItemType("TOOL");
+        var ground = Grid(tool);
+        var capture = PackCapture.Capture(ground, LockedSlot(), LockedSlot(box), Raw<GameSlotInventory>(), () => false);
+        var state = capture.State;
+        var inventory = Assert.Single(state.Inventories, i => i.Admission.Kind == AdmissionKind.Toolbox);
+        var id = state.Items.Single(i => i.Identifier == tool.identifier).Id;
+        var fill = new TransferStep(id, new(inventory.Id, new Placement.Slot()));
+        var remove = new TransferStep(id, new(state.Roots.Right, new Placement.Slot()));
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            PackExecutor.Execute(capture, new(state.StateId, [fill, remove])));
+        Assert.Contains("Step 1", error.Message);
+        Assert.Same(ground, tool.parentInventory);
+    }
+
+    [Fact]
     public void StashBlocksGroundCellsButOnlyLooseLootComesHome()
     {
         var stash = new FixtureItem(HiddenStashHelper.IDENTIFIER, 40);

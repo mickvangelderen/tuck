@@ -28,7 +28,8 @@ namespace Tuck.PackSolver;
 /// creating or consuming items, and transferring liquid or consumable contents are outside this
 /// interface. Item identities, counts and intrinsic facts must survive unchanged. Placements and
 /// containment may change only through root inventories and explicitly modeled container/toolbox
-/// storage. Equipment sockets and unclassified inventories retain their contents: do not install,
+/// storage. Packing may fill empty toolbox slots but must leave each slotted item on its hotkey.
+/// Equipment sockets and unclassified inventories retain their contents: do not install,
 /// remove or rearrange batteries, machine modules or gun attachments. Equipment may travel intact
 /// with those contents when otherwise legal. Stack preparation and equipment configuration are
 /// the user's job. This removes quantity partitions and equipment configurations from the search.

@@ -66,6 +66,8 @@ internal sealed class TransferSimulation
     internal int Removable(ItemState item)
     {
         var source = Inventories[item.Location.InventoryId];
+        // Toolbox hotkeys follow slot numbers. Fill empty slots and carry the box intact.
+        if (source.Admission.Kind == AdmissionKind.Toolbox) return 0;
         var rule = Definition(item).Rules;
         var facts = Facts(item);
         if (!IsPackingStorage(source) || rule.UnsupportedTransfer != null || source.UnsupportedTransfer != null || source.OverrideLockRemove || Protected(item.Id)
