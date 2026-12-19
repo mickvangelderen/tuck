@@ -18,6 +18,7 @@ public sealed class BaselinePackSolver : IPackSolver
         catch (UnsupportedRuleException error)
         { return new(new(problem.State.StateId, Array.Empty<TransferStep>()), PlanningStatus.Unsupported, null, null, new[] { error.Message }); }
         var best = initial;
+        long bestValue = initial.ReturnedValue;
         var bestSteps = new List<TransferStep>();
         bool limited = false, interrupted = false;
         try
@@ -27,28 +28,26 @@ public sealed class BaselinePackSolver : IPackSolver
             try { AcquireDirect(seed, seedSteps, options.MaxPlacementChecks, cancellationToken); }
             finally { Accept(seed, seedSteps); }
             var working = initial.Clone();
-            var prefix = new List<TransferStep>();
             var view = new AlgorithmView(working);
             var result = A.PackPlanner.Plan(view.Problem,
                 new A.PackingOptions(maxPlacementChecks: options.MaxPlacementChecks,
                     maxContainerArrangements: options.MaxContainerArrangements), cancellationToken);
             limited |= result.SearchBudgetExhausted;
-            if (result.Plan != null && result.Plan.TotalValue > best.ReturnedValue)
+            if (result.Plan != null && result.Plan.TotalValue > bestValue)
             {
                 var sequence = new SequenceSearch(view.Targets(result.Plan, working), result.Plan.LeftItems.Select(i => i.Id), options, cancellationToken);
-                var steps = sequence.Run(working);
+                var steps = sequence.Run(working, Accept);
                 limited |= sequence.Limited;
                 if (steps != null)
                 {
                     foreach (var step in steps)
                         if (!working.TryApply(step, out var reason)) throw new InvalidOperationException(reason);
-                    prefix.AddRange(steps);
-                    Accept(working, prefix);
+                    Accept(working, steps);
                 }
             }
             // Useful feasible incumbent when the best target layout could not be sequenced.
             working = best.Clone();
-            prefix = new List<TransferStep>(bestSteps);
+            var prefix = new List<TransferStep>(bestSteps);
             try { AcquireDirect(working, prefix, options.MaxPlacementChecks, cancellationToken); }
             finally { Accept(working, prefix); }
         }
@@ -62,10 +61,11 @@ public sealed class BaselinePackSolver : IPackSolver
             : finalValue > initial.ReturnedValue ? PlanningStatus.Improved : PlanningStatus.Unchanged,
             initial.ReturnedValue, finalValue, unsupported);
 
-        void Accept(TransferSimulation state, List<TransferStep> steps)
+        void Accept(TransferSimulation state, IReadOnlyList<TransferStep> steps)
         {
-            if (state.ReturnedValue > best.ReturnedValue || state.ReturnedValue == best.ReturnedValue && steps.Count < bestSteps.Count)
-            { best = state.Clone(); bestSteps = new List<TransferStep>(steps); }
+            long value = state.ReturnedValue;
+            if (value > bestValue || value == bestValue && steps.Count < bestSteps.Count)
+            { best = state.Clone(); bestValue = value; bestSteps = new List<TransferStep>(steps); }
         }
     }
 

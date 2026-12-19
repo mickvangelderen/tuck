@@ -22,25 +22,28 @@ internal sealed class SequenceSearch
         _targets = targets; _unwanted = new(unwanted); _cancellation = cancellation;
         _budget = new(options, cancellation);
     }
-    internal List<TransferStep>? Run(TransferSimulation state)
+    // Only a complete sequence is returned. The caller can copy a useful prefix before backtracking.
+    internal List<TransferStep>? Run(TransferSimulation state,
+        Action<TransferSimulation, IReadOnlyList<TransferStep>>? considerPrefix = null)
     {
         _cancellation.ThrowIfCancellationRequested();
         var scheduled = DependencyScheduler.TryRun(state, _targets, _unwanted, _budget);
-        return scheduled ?? Search(state, 0, Math.Min(256, state.Items.Count * 4 + 8));
+        return scheduled ?? Search(state, new(), Math.Min(256, state.Items.Count * 4 + 8), considerPrefix);
     }
     private bool AtTarget(TransferSimulation state, TransferStep target) => state.Items.TryGetValue(target.SourceItemId, out var item)
         && item.Location.Equals(target.Destination);
-    private List<TransferStep>? Search(TransferSimulation state, int depth, int maxDepth)
+    private List<TransferStep>? Search(TransferSimulation state, List<TransferStep> path, int maxDepth,
+        Action<TransferSimulation, IReadOnlyList<TransferStep>>? considerPrefix)
     {
         _cancellation.ThrowIfCancellationRequested();
         var pending = _targets.Values.Where(t => !AtTarget(state, t)).ToArray();
         var discarded = _unwanted.Where(id => state.Items.ContainsKey(id) && state.IsReturned(id)).ToArray();
-        if (pending.Length == 0 && discarded.Length == 0) return new();
-        if (depth >= maxDepth) return null;
+        if (pending.Length == 0 && discarded.Length == 0) return path;
+        if (path.Count >= maxDepth) return null;
         string key = state.Key();
-        if (_visited.TryGetValue(key, out int previous) && previous <= depth) return null;
+        if (_visited.TryGetValue(key, out int previous) && previous <= path.Count) return null;
         if (!_budget.Node()) return null;
-        _visited[key] = depth;
+        _visited[key] = path.Count;
         // Rebuild relevance from this state: inheriting it from a parent would make
         // state-only deduplication depend on the path used to reach the state.
         var candidates = new List<string>();
@@ -101,10 +104,13 @@ internal sealed class SequenceSearch
                     foreach (var item in obstructions) Enqueue(item.Id);
                 return null;
             }
-            var tail = Search(next, depth + 1, maxDepth);
-            if (tail == null) return null;
-            tail.Insert(0, step);
-            return tail;
+            path.Add(step);
+            // Only a change in return membership can affect value. Check before the next budget test.
+            if (considerPrefix != null && state.IsReturned(step.SourceItemId) != next.IsReturned(step.SourceItemId))
+                considerPrefix(next, path);
+            var result = Search(next, path, maxDepth, considerPrefix);
+            if (result == null) path.RemoveAt(path.Count - 1);
+            return result;
         }
     }
 }

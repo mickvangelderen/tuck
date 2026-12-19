@@ -1,10 +1,27 @@
 using global::Tuck.PackSolver;
+using global::Tuck.PackSolver.Solvers;
 using static Tuck.PackSolver.Tests.PackSolverTests;
 
 namespace Tuck.PackSolver.Tests;
 
 public class SequenceSearchTests
 {
+    [Theory]
+    [InlineData(1, 2, 0)]
+    [InlineData(2, 11, 2)]
+    [InlineData(3, 11, 2)]
+    public void BaselineKeepsTheBestCompletedSwapWhenTheSecondSwapCannotFinish(int nodes, long value, int steps)
+    {
+        // Each swap drops one held item before collecting its replacement.
+        var state = State([Item("a", "left", 1), Item("b", "right", 1),
+            Item("loot-a", "ground", 10), Item("loot-b", "ground", 10, 1)]);
+        var result = SolverUnderTest.Solve(new BaselinePackSolver(), new(state), new(maxSequenceNodes: nodes));
+
+        Assert.Equal(PlanningStatus.SearchLimit, result.Status);
+        Assert.Equal(value, result.FinalValue);
+        Assert.Equal(steps, result.Plan.Steps.Count);
+    }
+
     [Fact]
     public void DrainsALongDependencyChainWithoutSearchingMovePermutations()
     {
