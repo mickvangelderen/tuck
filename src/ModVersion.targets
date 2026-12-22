@@ -4,8 +4,9 @@
       <Output TaskParameter="Result" PropertyName="Version" />
     </XmlPeek>
     <Error Condition="'$(Version)' == ''" Text="The mod manifest must specify a ModVersion." />
-    <PropertyGroup Condition="'$(Configuration)' == 'Debug'">
-      <Version>$(Version)-dev</Version>
+    <PropertyGroup>
+      <Version Condition="'$(Configuration)' == 'Debug'">$(Version)-dev</Version>
+      <Version Condition="'$(Configuration)' != 'Debug' and '$(VersionSuffix)' != ''">$(Version)-$(VersionSuffix)</Version>
     </PropertyGroup>
   </Target>
 </Project>

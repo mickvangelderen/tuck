@@ -21,6 +21,17 @@ links at the bottom once the corresponding Git tags exist.
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-18
+
+- Updated Tuck for the Junker Update (101-Rev5).
+- Packing no longer removes or rearranges items already in your toolbox.
+- Removed Tuck’s group rotation because the base game now supports it.
+- The Chem Finisher's multi-output buttons now work for gunpowder.
+- Batch progress no longer hides the Chem Finisher's status.
+- Added warning icons for the new machines.
+- Ingredient warnings now account for compacted materials.
+- Hotkey actions are now suppressed while assigning hotkeys.
+
 ## [1.4.1] - 2026-11-16
 
 - Fixed a translation issue where localization was applied before the user's preferred language was set
